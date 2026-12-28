@@ -74,7 +74,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_5
-          script: ./gradlew :url-ads-sdk:connectedDebugAndroidTest :app:connectedDebugAndroidTest --continue
+          script: .github/scripts/run_e2e.sh
 
       - name: Print E2E results
         if: always()
