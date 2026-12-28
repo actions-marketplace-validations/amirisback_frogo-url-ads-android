@@ -313,7 +313,8 @@ internal object AffiliateUiPrimitives {
         elevationDp: Float = 14f
     ): LinearLayout {
         val radiusPx = dpToPx(context, radiusDp).toFloat()
-        return ClippedLinearLayout(context, radiusPx).apply {
+        return ClippedLinearLayout(context).apply {
+            cornerRadiusPx = radiusPx
             orientation = LinearLayout.VERTICAL
             elevation = dpToPx(context, elevationDp).toFloat()
             background = GradientDrawable().apply {
@@ -355,7 +356,7 @@ internal object AffiliateUiPrimitives {
             layoutParams = fillFrameParams()
         }
 
-        val avatarClip = ClippedFrameLayout(context, radiusPx = null).apply {
+        val avatarClip = ClippedFrameLayout(context).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, monogramBgColors).apply {
                 shape = GradientDrawable.OVAL
             }
@@ -403,7 +404,8 @@ internal object AffiliateUiPrimitives {
         }
         val imageViews = ArrayList<ImageView>(tileCount)
         for (i in 0 until tileCount) {
-            val tile = ClippedFrameLayout(context, radiusPx).apply {
+            val tile = ClippedFrameLayout(context).apply {
+                cornerRadiusPx = radiusPx
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = radiusPx
@@ -468,7 +470,8 @@ internal object AffiliateUiPrimitives {
         strokeWidthDp: Float = 1.5f
     ): Pair<FrameLayout, ImageView> {
         val radiusPx = dpToPx(context, radiusDp).toFloat()
-        val card = ClippedFrameLayout(context, radiusPx).apply {
+        val card = ClippedFrameLayout(context).apply {
+            cornerRadiusPx = radiusPx
             elevation = dpToPx(context, 14f).toFloat()
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE

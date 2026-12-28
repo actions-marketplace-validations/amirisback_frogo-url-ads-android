@@ -128,13 +128,13 @@ internal fun StatusBadgePill(
     }
 }
 
-/** Text field over the full width by default, one line high: every form of the playground uses it. */
+/** One line text field with a label, used by every form of the playground. */
 @Composable
 internal fun PlaygroundTextField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
-    modifier: Modifier = Modifier.fillMaxWidth()
+    modifier: Modifier = Modifier
 ) {
     OutlinedTextField(
         value = value,

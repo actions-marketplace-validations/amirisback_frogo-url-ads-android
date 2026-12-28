@@ -204,7 +204,8 @@ private fun SourceMetadataFields(
         PlaygroundTextField(
             value = draft.title,
             onValueChange = { onDraftChange(draft.copy(title = it)) },
-            label = "Title (optional)"
+            label = "Title (optional)",
+            modifier = Modifier.fillMaxWidth()
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PlaygroundTextField(
@@ -223,7 +224,8 @@ private fun SourceMetadataFields(
         PlaygroundTextField(
             value = draft.clickUrl,
             onValueChange = { onDraftChange(draft.copy(clickUrl = it)) },
-            label = "Click URL (optional)"
+            label = "Click URL (optional)",
+            modifier = Modifier.fillMaxWidth()
         )
         PlaygroundChoiceRow(
             options = CONTENT_TYPE_LABELS.keys.toList(),
@@ -248,17 +250,20 @@ private fun SourceMetadataFields(
         PlaygroundTextField(
             value = draft.shopName,
             onValueChange = { onDraftChange(draft.copy(shopName = it)) },
-            label = "Shop Name (optional)"
+            label = "Shop Name (optional)",
+            modifier = Modifier.fillMaxWidth()
         )
         PlaygroundTextField(
             value = draft.imageUrl,
             onValueChange = { onDraftChange(draft.copy(imageUrl = it)) },
-            label = "Product Image URL (optional)"
+            label = "Product Image URL (optional)",
+            modifier = Modifier.fillMaxWidth()
         )
         PlaygroundTextField(
             value = draft.videoUrl,
             onValueChange = { onDraftChange(draft.copy(videoUrl = it)) },
-            label = "Video URL: .mp4 or tiktok.com/@user/video/… (optional)"
+            label = "Video URL: .mp4 or tiktok.com/@user/video/… (optional)",
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

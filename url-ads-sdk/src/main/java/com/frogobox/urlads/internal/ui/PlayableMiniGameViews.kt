@@ -419,7 +419,8 @@ internal class InteractiveSwipeDeckView @JvmOverloads constructor(
         }
         addView(backCard)
 
-        frontCard = ClippedFrameLayout(context, radiusPx).apply {
+        frontCard = ClippedFrameLayout(context).apply {
+            cornerRadiusPx = radiusPx
             elevation = dp(14f).toFloat()
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
