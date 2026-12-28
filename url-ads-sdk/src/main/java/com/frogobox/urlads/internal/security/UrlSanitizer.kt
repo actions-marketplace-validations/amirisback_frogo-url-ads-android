@@ -170,57 +170,24 @@ internal object UrlSanitizer {
      * If [UrlAdItem.clickUrl] is present but fails validation, it is stripped to `null`.
      */
     fun sanitizeItem(item: UrlAdItem, config: UrlAdsConfig): UrlAdItem? {
-        val urlCheck = validate(item.url, config)
-        if (urlCheck !is UrlValidationResult.Valid) {
-            return null
-        }
-
-        val safeClickUrl = item.clickUrl?.let { rawClick ->
-            when (val clickCheck = validate(rawClick, config)) {
-                is UrlValidationResult.Valid -> clickCheck.normalizedUrl
-                is UrlValidationResult.Invalid -> null
-            }
-        }
-
-        val safeAffiliate = item.affiliate?.let { meta ->
-            val safeImageUrl = meta.imageUrl?.let { rawImg ->
-                when (val imgCheck = validate(rawImg, config)) {
-                    is UrlValidationResult.Valid -> imgCheck.normalizedUrl
-                    is UrlValidationResult.Invalid -> null
-                }
-            }
-            val safeVideoUrl = meta.videoUrl?.let { rawVid ->
-                when (val vidCheck = validate(rawVid, config)) {
-                    is UrlValidationResult.Valid -> vidCheck.normalizedUrl
-                    is UrlValidationResult.Invalid -> null
-                }
-            }
-            val safeProductPageUrl = meta.productPageUrl?.let { rawPage ->
-                when (val pageCheck = validate(rawPage, config)) {
-                    is UrlValidationResult.Valid -> pageCheck.normalizedUrl
-                    is UrlValidationResult.Invalid -> null
-                }
-            }
-            val safeGalleryUrls = meta.galleryUrls.mapNotNull { rawMedia ->
-                when (val mediaCheck = validate(rawMedia, config)) {
-                    is UrlValidationResult.Valid -> mediaCheck.normalizedUrl
-                    is UrlValidationResult.Invalid -> null
-                }
-            }
-            meta.copy(
-                imageUrl = safeImageUrl,
-                videoUrl = safeVideoUrl,
-                productPageUrl = safeProductPageUrl,
-                galleryUrls = safeGalleryUrls
-            )
-        }
-
+        val safeUrl = normalizeOrNull(item.url, config) ?: return null
         return item.copy(
-            url = urlCheck.normalizedUrl,
-            clickUrl = safeClickUrl,
-            affiliate = safeAffiliate
+            url = safeUrl,
+            clickUrl = item.clickUrl?.let { normalizeOrNull(it, config) },
+            affiliate = item.affiliate?.let { meta ->
+                meta.copy(
+                    imageUrl = meta.imageUrl?.let { normalizeOrNull(it, config) },
+                    videoUrl = meta.videoUrl?.let { normalizeOrNull(it, config) },
+                    productPageUrl = meta.productPageUrl?.let { normalizeOrNull(it, config) },
+                    galleryUrls = meta.galleryUrls.mapNotNull { normalizeOrNull(it, config) }
+                )
+            }
         )
     }
+
+    /** The normalized form of [rawUrl], or null when the security policy rejects it. */
+    fun normalizeOrNull(rawUrl: String?, config: UrlAdsConfig): String? =
+        (validate(rawUrl, config) as? UrlValidationResult.Valid)?.normalizedUrl
 
     fun sanitizeItems(items: List<UrlAdItem>, config: UrlAdsConfig): List<UrlAdItem> =
         items.mapNotNull { sanitizeItem(it, config) }

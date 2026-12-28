@@ -15,7 +15,7 @@ object UrlAdsSdk {
 
     @JvmStatic
     fun initialize(context: Context, config: UrlAdsConfig) {
-        UrlAdsRuntime.initialize(context, config)
+        UrlAdsRuntime.initialize(config)
     }
 
     /** Kotlin DSL initializer. */

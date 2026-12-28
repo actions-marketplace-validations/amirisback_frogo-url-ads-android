@@ -100,9 +100,7 @@ internal class HardenedWebViewController(
         WebViewSecurityConfig.configureJavaScript(targetView, enableJavaScript = !shouldRenderAsImage)
 
         if (shouldRenderAsImage) {
-            val safeClickUrl = adItem.clickUrl?.let { rawClick ->
-                (UrlSanitizer.validate(rawClick, config) as? UrlValidationResult.Valid)?.normalizedUrl
-            }
+            val safeClickUrl = adItem.clickUrl?.let { UrlSanitizer.normalizeOrNull(it, config) }
             val html = ImageHtmlWrapper.buildHtml(
                 imageUrl = validation.normalizedUrl,
                 clickUrl = safeClickUrl,

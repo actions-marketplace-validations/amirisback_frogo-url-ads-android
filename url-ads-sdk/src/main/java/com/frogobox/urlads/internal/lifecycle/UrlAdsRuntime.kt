@@ -1,6 +1,5 @@
 package com.frogobox.urlads.internal.lifecycle
 
-import android.content.Context
 import com.frogobox.urlads.internal.engine.AdRotationEngine
 import com.frogobox.urlads.internal.engine.DnsHostResolver
 import com.frogobox.urlads.internal.engine.FrequencyCapManager
@@ -57,9 +56,7 @@ internal object UrlAdsRuntime {
         createDaemonThreadFactory("url-ads-media-")
     )
 
-    fun initialize(context: Context, config: UrlAdsConfig) {
-        // Resolve applicationContext to validate caller context without retaining any reference.
-        context.applicationContext
+    fun initialize(config: UrlAdsConfig) {
         val sanitized = synchronized(stateLock) {
             UrlAdsLogger.enabled = config.enableDebugLogging
             val items = UrlSanitizer.sanitizeItems(config.adSources, config)

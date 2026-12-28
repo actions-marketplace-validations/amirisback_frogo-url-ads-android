@@ -181,19 +181,7 @@ enum class AffiliatePlatform(
         /** Combined allowlist containing all supported marketplace, Play Store, and social/creator domains. */
         @JvmField
         val ALL_DOMAINS: Set<String> = Collections.unmodifiableSet(
-            LinkedHashSet<String>().apply {
-                addAll(SHOPEE.defaultDomains)
-                addAll(TIKTOK.defaultDomains)
-                addAll(PLAY_STORE.defaultDomains)
-                addAll(YOUTUBE.defaultDomains)
-                addAll(TIKTOK_ACCOUNT.defaultDomains)
-                addAll(INSTAGRAM.defaultDomains)
-                addAll(X.defaultDomains)
-                addAll(LYNK_ID.defaultDomains)
-                addAll(TOKOPEDIA.defaultDomains)
-                addAll(TOKOPEDIA_STORE.defaultDomains)
-                addAll(TIKTOK_PRODUCT.defaultDomains)
-            }
+            entries.flatMapTo(LinkedHashSet()) { it.defaultDomains }
         )
 
         /**
@@ -209,16 +197,16 @@ enum class AffiliatePlatform(
         fun detect(url: String?): AffiliatePlatform {
             val host = url?.let { UrlSanitizer.extractHost(it) } ?: return OTHER
             return when {
-                SHOPEE.defaultDomains.any { domain -> UrlSanitizer.matchesDomain(host, domain) } -> SHOPEE
-                PLAY_STORE.defaultDomains.any { domain -> UrlSanitizer.matchesDomain(host, domain) } -> PLAY_STORE
-                YOUTUBE.defaultDomains.any { domain -> UrlSanitizer.matchesDomain(host, domain) } -> YOUTUBE
-                INSTAGRAM.defaultDomains.any { domain -> UrlSanitizer.matchesDomain(host, domain) } -> INSTAGRAM
-                X.defaultDomains.any { domain -> UrlSanitizer.matchesDomain(host, domain) } -> X
-                LYNK_ID.defaultDomains.any { domain -> UrlSanitizer.matchesDomain(host, domain) } -> LYNK_ID
+                SHOPEE.ownsHost(host) -> SHOPEE
+                PLAY_STORE.ownsHost(host) -> PLAY_STORE
+                YOUTUBE.ownsHost(host) -> YOUTUBE
+                INSTAGRAM.ownsHost(host) -> INSTAGRAM
+                X.ownsHost(host) -> X
+                LYNK_ID.ownsHost(host) -> LYNK_ID
                 isTikTokProfileUrl(url, host) -> TIKTOK_ACCOUNT
                 isTikTokProductUrl(url, host) -> TIKTOK_PRODUCT
                 isTokopediaHost(host) -> if (extractTokopediaStoreSlug(url) != null) TOKOPEDIA_STORE else TOKOPEDIA
-                TIKTOK.defaultDomains.any { domain -> UrlSanitizer.matchesDomain(host, domain) } -> TIKTOK
+                TIKTOK.ownsHost(host) -> TIKTOK
                 else -> OTHER
             }
         }
@@ -230,36 +218,12 @@ enum class AffiliatePlatform(
         @JvmStatic
         fun extractHandle(url: String?, platform: AffiliatePlatform = detect(url)): String? {
             if (url.isNullOrBlank()) return null
-            val segments = extractPathSegments(url)
-            if (segments.isEmpty()) return null
-            val first = segments[0]
+            val first = extractPathSegments(url).firstOrNull() ?: return null
             return when (platform) {
-                YOUTUBE -> if (first.startsWith("@") && first.length > 1) first else null
-                TIKTOK_ACCOUNT, TIKTOK -> if (first.startsWith("@") && first.length > 1) first else null
-                INSTAGRAM -> {
-                    val clean = first.removePrefix("@")
-                    if (clean.isNotEmpty() && clean.lowercase(Locale.ROOT) !in RESERVED_INSTAGRAM_SEGMENTS) {
-                        "@$clean"
-                    } else {
-                        null
-                    }
-                }
-                X -> {
-                    val clean = first.removePrefix("@")
-                    if (clean.isNotEmpty() && clean.lowercase(Locale.ROOT) !in RESERVED_X_SEGMENTS) {
-                        "@$clean"
-                    } else {
-                        null
-                    }
-                }
-                LYNK_ID -> {
-                    val clean = first.removePrefix("@")
-                    if (clean.isNotEmpty() && clean.lowercase(Locale.ROOT) !in RESERVED_LYNK_SEGMENTS) {
-                        "@$clean"
-                    } else {
-                        null
-                    }
-                }
+                YOUTUBE, TIKTOK_ACCOUNT, TIKTOK -> first.takeIf { it.startsWith("@") && it.length > 1 }
+                INSTAGRAM -> profileHandle(first, RESERVED_INSTAGRAM_SEGMENTS)
+                X -> profileHandle(first, RESERVED_X_SEGMENTS)
+                LYNK_ID -> profileHandle(first, RESERVED_LYNK_SEGMENTS)
                 TOKOPEDIA_STORE -> extractTokopediaStoreSlug(url)
                 else -> null
             }
@@ -281,9 +245,7 @@ enum class AffiliatePlatform(
             val candidate = when {
                 UrlSanitizer.matchesDomain(host, "youtu.be") -> segments.firstOrNull()
                 UrlSanitizer.matchesDomain(host, "youtube.com") -> {
-                    val first = segments.firstOrNull()?.lowercase(Locale.ROOT)
-                    when (first) {
-                        "watch" -> parseQueryParam(uri.rawQuery, "v")
+                    when (segments.firstOrNull()?.lowercase(Locale.ROOT)) {
                         "shorts", "embed", "live" -> segments.getOrNull(1)
                         else -> parseQueryParam(uri.rawQuery, "v")
                     }
@@ -318,6 +280,15 @@ enum class AffiliatePlatform(
             val lower = first.lowercase(Locale.ROOT)
             return first.startsWith("@") || lower == "channel" || lower == "c" || lower == "user"
         }
+
+        private fun AffiliatePlatform.ownsHost(host: String): Boolean =
+            defaultDomains.any { domain -> UrlSanitizer.matchesDomain(host, domain) }
+
+        /** Returns `@name` unless the first path segment is a section of the site instead of a profile. */
+        private fun profileHandle(firstSegment: String, reservedSegments: Set<String>): String? =
+            firstSegment.removePrefix("@")
+                .takeIf { it.isNotEmpty() && it.lowercase(Locale.ROOT) !in reservedSegments }
+                ?.let { "@$it" }
 
         private fun isTikTokProfileUrl(url: String?, host: String): Boolean {
             if (url.isNullOrBlank()) return false

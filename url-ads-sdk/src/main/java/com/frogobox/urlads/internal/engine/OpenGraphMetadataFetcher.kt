@@ -376,6 +376,6 @@ internal object OpenGraphMetadataFetcher {
         } catch (_: Exception) {
             return null
         }
-        return (UrlSanitizer.validate(resolved, config) as? UrlValidationResult.Valid)?.normalizedUrl
+        return UrlSanitizer.normalizeOrNull(resolved, config)
     }
 }
