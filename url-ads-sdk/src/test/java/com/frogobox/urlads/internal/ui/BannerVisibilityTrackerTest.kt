@@ -36,6 +36,16 @@ class BannerVisibilityTrackerTest {
     }
 
     @Test
+    fun pauseRestartsTheImpressionSecondButKeepsRefreshTime() {
+        tracker.onAdDisplayed()
+        assertNull(tracker.onTick(900L, isVisible = true, refreshMillis = 30_000L))
+        tracker.onPaused()
+        assertNull(tracker.onTick(900L, isVisible = true, refreshMillis = 30_000L))
+        assertEquals(Event.IMPRESSION, tracker.onTick(100L, true, 30_000L))
+        assertEquals("900 ms before the pause must count", Event.REFRESH, tracker.onTick(28_100L, true, 30_000L))
+    }
+
+    @Test
     fun emptySlotNeverReportsAnImpression() {
         tracker.clear()
         assertFalse(tracker.needsTicks(refreshMillis = 0L))

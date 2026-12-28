@@ -372,6 +372,7 @@ class UrlBannerAdView @JvmOverloads constructor(
     private fun stopTicker() {
         tickerRunning = false
         removeCallbacks(ticker)
+        visibilityTracker.onPaused()
     }
 
     private fun onTick() {

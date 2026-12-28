@@ -19,6 +19,11 @@ internal class BannerVisibilityTracker {
         impressionPending = true
     }
 
+    /** Restarts the impression second when ticking stops. Time towards the refresh is kept. */
+    fun onPaused() {
+        continuousVisibleMillis = 0L
+    }
+
     fun clear() {
         onAdDisplayed()
         impressionPending = false
