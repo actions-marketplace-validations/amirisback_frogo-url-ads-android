@@ -2,6 +2,7 @@ package com.frogobox.urlads.internal.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.frogobox.urlads.internal.engine.HttpFetchSupport
 import com.frogobox.urlads.internal.security.UrlAdsLogger
 import com.frogobox.urlads.internal.security.UrlSanitizer
 import com.frogobox.urlads.internal.security.UrlValidationResult
@@ -9,7 +10,6 @@ import com.frogobox.urlads.model.UrlAdsConfig
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
-import java.net.URI
 import kotlin.math.max
 
 /**
@@ -24,13 +24,6 @@ internal object SafeImageLoader {
     private const val MAX_CACHE_BYTES = 6 * 1024 * 1024
     private const val MAX_CACHE_ENTRIES = 16
     private const val MAX_IMAGE_DIMENSION_PX = 1024
-    private const val MAX_REDIRECTS = 3
-    private const val CONNECT_TIMEOUT_MS = 6_000
-    private const val READ_TIMEOUT_MS = 8_000
-    private const val USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-    private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
     private val cacheLock = Any()
     private var cachedBytesTotal = 0
@@ -73,10 +66,6 @@ internal object SafeImageLoader {
         byteCache[key]
     }
 
-    internal fun clearCacheForTesting() {
-        clearCache()
-    }
-
     private fun putCachedBytes(key: String, bytes: ByteArray) {
         if (bytes.size > MAX_IMAGE_BYTES) return
         synchronized(cacheLock) {
@@ -97,24 +86,20 @@ internal object SafeImageLoader {
 
     private fun fetchImageBytes(startUrl: String, config: UrlAdsConfig): ByteArray? {
         var currentUrl = startUrl
-        for (hop in 0..MAX_REDIRECTS) {
+        for (hop in 0..HttpFetchSupport.MAX_MEDIA_REDIRECTS) {
             var connection: HttpURLConnection? = null
             try {
-                val candidate = URI(currentUrl).toURL().openConnection() as? HttpURLConnection ?: return null
+                val candidate = HttpFetchSupport.openMediaConnection(
+                    url = currentUrl,
+                    accept = "image/webp,image/png,image/jpeg,image/*;q=0.8"
+                ) ?: return null
                 connection = candidate
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = CONNECT_TIMEOUT_MS
-                connection.readTimeout = READ_TIMEOUT_MS
-                connection.useCaches = true
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("User-Agent", USER_AGENT)
-                connection.setRequestProperty("Accept", "image/webp,image/png,image/jpeg,image/*;q=0.8")
 
                 val status = connection.responseCode
-                if (status in REDIRECT_CODES) {
-                    if (hop >= MAX_REDIRECTS) return null
-                    val location = connection.getHeaderField("Location")?.trim() ?: return null
-                    val resolved = URI(currentUrl).resolve(location).toString()
+                if (HttpFetchSupport.isRedirect(status)) {
+                    if (hop >= HttpFetchSupport.MAX_MEDIA_REDIRECTS) return null
+                    val location = connection.getHeaderField("Location") ?: return null
+                    val resolved = HttpFetchSupport.resolveUrl(currentUrl, location)
                     val nextCheck = UrlSanitizer.validate(resolved, config)
                     if (nextCheck !is UrlValidationResult.Valid) return null
                     currentUrl = nextCheck.normalizedUrl

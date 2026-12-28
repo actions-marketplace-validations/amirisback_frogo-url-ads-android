@@ -7,7 +7,6 @@ import com.frogobox.urlads.model.UrlAdsConfig
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
-import java.net.URI
 import java.util.Locale
 
 internal data class OpenGraphMetadata(
@@ -36,13 +35,7 @@ internal object OpenGraphMetadataFetcher {
     private const val MAX_HTML_BYTES = 2 * 1024 * 1024
     private const val POST_HEAD_EXTRA_BYTES = 96 * 1024
     private const val MAX_SCREENSHOTS = 6
-    private const val MAX_REDIRECTS = 3
-    private const val CONNECT_TIMEOUT_MS = 6_000
-    private const val READ_TIMEOUT_MS = 8_000
     private const val MAX_CACHE_ENTRIES = 64
-    private const val USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
     /** Sites whose terms prohibit automated access. Their ads use media supplied by the developer. */
     private val NO_FETCH_DOMAINS = listOf(
@@ -50,7 +43,6 @@ internal object OpenGraphMetadataFetcher {
         "tokopedia.com", "tokopedia.link", "tiktok.com"
     )
 
-    private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
     private val HEAD_CLOSE_LOWER = "</head>".toByteArray(Charsets.US_ASCII)
 
     private val META_TAG_REGEX = Regex("<meta\\b[^>]*>", RegexOption.IGNORE_CASE)
@@ -99,8 +91,8 @@ internal object OpenGraphMetadataFetcher {
             cache[cacheKey]?.let { return it }
         }
 
-        val html = fetchHtmlSlice(normalizedUrl, config) ?: return null
-        val parsed = parseHeadHtml(html, normalizedUrl, config)
+        val page = fetchHtmlSlice(normalizedUrl, config) ?: return null
+        val parsed = parseHeadHtml(page.html, page.finalUrl, config)
         synchronized(cacheLock) {
             cache[cacheKey] = parsed
         }
@@ -122,31 +114,26 @@ internal object OpenGraphMetadataFetcher {
         }
     }
 
-    internal fun clearCacheForTesting() {
-        clearCache()
-    }
+    /** [finalUrl] is where the redirects ended, because relative links in [html] resolve against it. */
+    private class HtmlPage(val html: String, val finalUrl: String)
 
-    private fun fetchHtmlSlice(startUrl: String, config: UrlAdsConfig): String? {
+    private fun fetchHtmlSlice(startUrl: String, config: UrlAdsConfig): HtmlPage? {
         var currentUrl = startUrl
-        for (hop in 0..MAX_REDIRECTS) {
+        for (hop in 0..HttpFetchSupport.MAX_MEDIA_REDIRECTS) {
             var connection: HttpURLConnection? = null
             try {
-                val candidate = URI(currentUrl).toURL().openConnection() as? HttpURLConnection ?: return null
+                val candidate = HttpFetchSupport.openMediaConnection(
+                    url = currentUrl,
+                    accept = "text/html,application/xhtml+xml;q=0.9"
+                ) ?: return null
                 connection = candidate
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = CONNECT_TIMEOUT_MS
-                connection.readTimeout = READ_TIMEOUT_MS
-                connection.useCaches = true
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("User-Agent", USER_AGENT)
-                connection.setRequestProperty("Accept", "text/html,application/xhtml+xml;q=0.9")
                 connection.setRequestProperty("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
 
                 val status = connection.responseCode
-                if (status in REDIRECT_CODES) {
-                    if (hop >= MAX_REDIRECTS) return null
-                    val location = connection.getHeaderField("Location")?.trim() ?: return null
-                    val resolved = URI(currentUrl).resolve(location).toString()
+                if (HttpFetchSupport.isRedirect(status)) {
+                    if (hop >= HttpFetchSupport.MAX_MEDIA_REDIRECTS) return null
+                    val location = connection.getHeaderField("Location") ?: return null
+                    val resolved = HttpFetchSupport.resolveUrl(currentUrl, location)
                     val nextCheck = UrlSanitizer.validate(resolved, config)
                     if (nextCheck !is UrlValidationResult.Valid) return null
                     if (isFetchProhibited(nextCheck.normalizedUrl)) return null
@@ -159,9 +146,10 @@ internal object OpenGraphMetadataFetcher {
                 if (contentType.isNotEmpty() && !contentType.contains("html")) return null
 
                 val extraAfterHead = if (isPlayStoreUrl(currentUrl)) POST_HEAD_EXTRA_BYTES else 0
-                return connection.inputStream.use { stream ->
+                val html = connection.inputStream.use { stream ->
                     readHeadBounded(stream, MAX_HTML_BYTES, extraAfterHead)
                 }
+                return HtmlPage(html, currentUrl)
             } catch (e: Exception) {
                 UrlAdsLogger.w("OpenGraph fetch failed: ${UrlSanitizer.redactForLogging(currentUrl)}", e)
                 return null
@@ -353,7 +341,7 @@ internal object OpenGraphMetadataFetcher {
             val rawVal = attr.groupValues[2]
                 .ifEmpty { attr.groupValues[3] }
                 .ifEmpty { attr.groupValues[4] }
-            attrs[key] = decodeHtmlEntities(rawVal).trim()
+            attrs[key] = HtmlEntityDecoder.decode(rawVal).trim()
         }
         return attrs
     }
@@ -384,18 +372,10 @@ internal object OpenGraphMetadataFetcher {
 
     private fun resolveSafeUrl(baseUrl: String, candidate: String, config: UrlAdsConfig): String? {
         val resolved = try {
-            URI(baseUrl).resolve(candidate.trim()).toString()
+            HttpFetchSupport.resolveUrl(baseUrl, candidate)
         } catch (_: Exception) {
             return null
         }
         return (UrlSanitizer.validate(resolved, config) as? UrlValidationResult.Valid)?.normalizedUrl
     }
-
-    private fun decodeHtmlEntities(value: String): String =
-        value.replace("&amp;", "&")
-            .replace("&quot;", "\"")
-            .replace("&#39;", "'")
-            .replace("&apos;", "'")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
 }
