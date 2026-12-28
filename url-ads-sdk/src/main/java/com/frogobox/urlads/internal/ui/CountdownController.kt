@@ -43,6 +43,7 @@ internal class CountdownController(
     private var lastTickRealtimeMs: Long = 0L
     private var started: Boolean = false
     private var running: Boolean = false
+    private var hostPaused: Boolean = false
     private var unlocked: Boolean = false
 
     val isUnlocked: Boolean
@@ -99,6 +100,11 @@ internal class CountdownController(
             return
         }
 
+        // A page can finish loading while the ad is in the background; resume() then starts the ticking
+        if (hostPaused) onTick(remainingMillis, totalMillis) else startTicking()
+    }
+
+    private fun startTicking() {
         running = true
         lastTickRealtimeMs = clock.elapsedRealtimeMillis()
         onTick(remainingMillis, totalMillis)
@@ -107,6 +113,7 @@ internal class CountdownController(
     }
 
     fun pause() {
+        hostPaused = true
         if (!started || !running || unlocked) return
         val now = clock.elapsedRealtimeMillis()
         val elapsed = (now - lastTickRealtimeMs).coerceAtLeast(0L)
@@ -116,16 +123,13 @@ internal class CountdownController(
     }
 
     fun resume() {
+        hostPaused = false
         if (!started || unlocked || running) return
         if (remainingMillis <= 0L) {
             unlockImmediately()
             return
         }
-        running = true
-        lastTickRealtimeMs = clock.elapsedRealtimeMillis()
-        onTick(remainingMillis, totalMillis)
-        scheduler.removeCallbacks(tickRunnable)
-        scheduler.postDelayed(tickRunnable, TICK_INTERVAL_MS)
+        startTicking()
     }
 
     fun unlockImmediately() {

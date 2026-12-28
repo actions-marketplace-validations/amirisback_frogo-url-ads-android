@@ -91,6 +91,31 @@ class CountdownControllerTest {
     }
 
     @Test
+    fun startWhilePausedWaitsForResume() {
+        val clock = FakeClock()
+        val scheduler = FakeScheduler()
+        val controller = CountdownController(
+            onTick = { _, _ -> },
+            onUnlocked = {},
+            clock = clock,
+            scheduler = scheduler
+        )
+
+        // The page finishes loading while the ad is in the background
+        controller.pause()
+        controller.start(3)
+        clock.advanceBy(10_000L)
+        scheduler.runNextTick()
+        assertTrue("Background time must not count", controller.isLocked)
+        assertEquals(3_000L, controller.remainingMillisSnapshot)
+
+        controller.resume()
+        clock.advanceBy(3_000L)
+        scheduler.runNextTick()
+        assertTrue(controller.isUnlocked)
+    }
+
+    @Test
     fun pauseAndResumePreservesRemainingTimeAndUnlocksAtZero() {
         val clock = FakeClock(nowMs = 10_000L)
         val scheduler = FakeScheduler()
