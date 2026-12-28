@@ -80,16 +80,7 @@ internal object TikTokVideoCardRenderer {
             )
         }
         details.addView(
-            AffiliateUiPrimitives.buildGradientCtaButton(
-                context = context,
-                label = data.ctaLabel,
-                startColor = data.palette.accentColor,
-                endColor = data.palette.accentEndColor,
-                pressedColor = data.palette.accentPressedColor,
-                textColor = data.palette.ctaTextColor,
-                minHeightDp = 52f,
-                onClick = { data.onCtaClicked(data.destinationUrl) }
-            ),
+            AffiliateUiPrimitives.buildPrimaryCta(context, data, minHeightDp = 52f),
             LinearLayout.LayoutParams(matchParent, wrapContent).apply { topMargin = dp(14f) }
         )
 

@@ -25,6 +25,11 @@ internal object MainThreadDispatcher {
         action()
     }
 
+    /** Does nothing when there is no main looper, as in plain JVM unit tests. */
+    fun postDelayed(delayMillis: Long, action: () -> Unit) {
+        resolveMainHandler()?.postDelayed(action, delayMillis)
+    }
+
     private fun resolveMainHandler(): Handler? {
         cachedHandler?.let { return it }
         val looper = try {

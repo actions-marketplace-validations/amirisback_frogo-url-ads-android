@@ -30,7 +30,6 @@ import com.frogobox.urlads.model.ClickBehavior
 import com.frogobox.urlads.model.UrlAdItem
 import com.frogobox.urlads.model.UrlAdsConfig
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -93,24 +92,24 @@ class AffiliateVariantPreviewCaptureTest {
             .allowedDomains(AffiliatePlatform.ALL_DOMAINS)
             .build()
 
-        // Fetch real Shopee product photo + real Play Store icon & Indonesian description once
+        // Real product photo, app icon and screenshots when the store answers, drawn stand-ins
+        // when it does not: this test is about the layouts, not about the stores being online.
         val shopeeOg = OpenGraphMetadataFetcher.fetchBest(
             listOfNotNull(shopeeItem.affiliate?.productPageUrl, shopeeItem.url),
             config
         )
         val shopeeBitmap = shopeeOg?.imageUrl?.let { SafeImageLoader.loadBitmap(it, config) }
-        assertNotNull("Expected Shopee product bitmap from OpenGraph", shopeeBitmap)
+            ?: standInPicture(720, 720)
 
         val playOg = OpenGraphMetadataFetcher.fetchBest(listOf(playStoreItem.url), config)
         val playIconBitmap = playOg?.imageUrl?.let { SafeImageLoader.loadBitmap(it, config) }
+            ?: standInPicture(512, 512)
         val playDesc = playOg?.description
             ?: "Ketuk, iris & tembak sesuai irama! Lawan bot, pelihara hewan peliharaan & mainkan secara offline"
-        assertNotNull("Expected Play Store app icon bitmap from OpenGraph", playIconBitmap)
 
         val playShotBitmaps = playOg?.screenshotUrls.orEmpty().mapNotNull { shotUrl ->
             SafeImageLoader.loadBitmap(shotUrl, config)
-        }
-        assertEquals(true, playShotBitmaps.isNotEmpty())
+        }.ifEmpty { List(3) { standInPicture(540, 960) } }
 
         val widthPx = 1080
         val heightPx = 2400
@@ -163,7 +162,7 @@ class AffiliateVariantPreviewCaptureTest {
 
         // Render all 10 Play Store variants
         val playPalette = AffiliateUiPrimitives.resolvePalette(context, AffiliatePlatform.PLAY_STORE)
-        val playAmbient = playIconBitmap!!.scale(18, 18, filter = true)
+        val playAmbient = playIconBitmap.scale(18, 18, filter = true)
         val playData = AffiliateBindData(
             adItem = playStoreItem,
             platform = AffiliatePlatform.PLAY_STORE,
@@ -222,7 +221,7 @@ class AffiliateVariantPreviewCaptureTest {
 
         playAmbient.recycle()
         playShotBitmaps.forEach { it.recycle() }
-        shopeeBitmap?.recycle()
+        shopeeBitmap.recycle()
         playIconBitmap.recycle()
 
         val generated = outputDir.listFiles { f -> f.extension == "png" }?.size ?: 0
@@ -691,6 +690,17 @@ class AffiliateVariantPreviewCaptureTest {
         val generated = outputDir.listFiles { f -> f.extension == "png" }?.size ?: 0
         assertEquals(6, generated)
     }
+
+    private fun standInPicture(widthPx: Int, heightPx: Int): Bitmap =
+        createBitmap(widthPx, heightPx).also { bitmap ->
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFFFFB199.toInt(), 0xFF7F7FD5.toInt())
+            ).apply {
+                setBounds(0, 0, widthPx, heightPx)
+                draw(Canvas(bitmap))
+            }
+        }
 
     private fun <T : View> findChildOfType(root: View, clazz: Class<T>): T? {
         if (clazz.isInstance(root)) return clazz.cast(root)

@@ -261,6 +261,7 @@ class AffiliateCsvParserTest {
         assertEquals("Rp21,8RB", AffiliateCardView.formatPrice("21,8RB"))
         assertEquals("Rp25.000", AffiliateCardView.formatPrice("Rp25.000"))
         assertEquals("$9.99", AffiliateCardView.formatPrice("$9.99"))
+        listOf("€5", "IDR 10.000", "Mulai 10rb").forEach { assertEquals(it, AffiliateCardView.formatPrice(it)) }
         assertNull(AffiliateCardView.formatPrice("  "))
     }
 

@@ -29,18 +29,12 @@ internal class FrequencyCapManager(
             )
         }
 
-        val cooldownSeconds = config.cooldownSeconds
-        val dismissedAt = lastDismissedAtMs
-        if (cooldownSeconds > 0 && dismissedAt != null) {
-            val cooldownMillis = cooldownSeconds * 1_000L
-            val elapsed = (clock.elapsedRealtimeMillis() - dismissedAt).coerceAtLeast(0L)
-            if (elapsed < cooldownMillis) {
-                val remaining = cooldownMillis - elapsed
-                return CheckResult.Capped(
-                    reason = "Cooldown active (${remaining}ms remaining)",
-                    remainingCooldownMillis = remaining
-                )
-            }
+        val remaining = remainingCooldownLocked(config)
+        if (remaining > 0L) {
+            return CheckResult.Capped(
+                reason = "Cooldown active (${remaining}ms remaining)",
+                remainingCooldownMillis = remaining
+            )
         }
 
         CheckResult.Allowed
@@ -59,12 +53,13 @@ internal class FrequencyCapManager(
     }
 
     fun getRemainingCooldownMillis(config: UrlAdsConfig): Long = synchronized(lock) {
-        val cooldownSeconds = config.cooldownSeconds
+        remainingCooldownLocked(config)
+    }
+
+    private fun remainingCooldownLocked(config: UrlAdsConfig): Long {
         val dismissedAt = lastDismissedAtMs ?: return 0L
-        if (cooldownSeconds <= 0) return 0L
-        val cooldownMillis = cooldownSeconds * 1_000L
         val elapsed = (clock.elapsedRealtimeMillis() - dismissedAt).coerceAtLeast(0L)
-        (cooldownMillis - elapsed).coerceAtLeast(0L)
+        return (config.cooldownSeconds * 1_000L - elapsed).coerceAtLeast(0L)
     }
 
     fun reset() = synchronized(lock) {

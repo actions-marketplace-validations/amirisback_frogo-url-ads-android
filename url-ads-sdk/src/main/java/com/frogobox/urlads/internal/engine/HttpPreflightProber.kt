@@ -137,7 +137,7 @@ internal class HttpPreflightProber(
         }
 
         val resolved = try {
-            URI(currentUrl).resolve(locationHeader.trim()).toString()
+            HttpFetchSupport.resolveUrl(currentUrl, locationHeader)
         } catch (e: URISyntaxException) {
             return RedirectStep.Invalid(
                 ProbeResult.Failure(
@@ -193,16 +193,9 @@ internal class HttpPreflightProber(
         useGetRange: Boolean
     ): HopOutcome {
         var connection: HttpURLConnection? = null
-        var hasResponse = false
         return try {
-            val targetUrl = URI(urlString).toURL()
-            val candidate = targetUrl.openConnection() as? HttpURLConnection
-                ?: return HopOutcome.Error(
-                    ProbeResult.Failure(
-                        errorCode = UrlAdErrorCode.WEB_RENDER_ERROR,
-                        message = "Unsupported URL connection type"
-                    )
-                )
+            val candidate = URI(urlString).toURL().openConnection() as? HttpURLConnection
+                ?: return failure(UrlAdErrorCode.WEB_RENDER_ERROR, "Unsupported URL connection type")
             connection = candidate
             connection.instanceFollowRedirects = false
             connection.connectTimeout = timeoutMs
@@ -215,115 +208,42 @@ internal class HttpPreflightProber(
             connection.setRequestProperty("Accept", "text/html,image/*;q=0.9,*/*;q=0.8")
 
             val statusCode = connection.responseCode
-            hasResponse = true
             val contentType = connection.contentType
             val location = connection.getHeaderField("Location")
-
             closeResponseStreamQuietly(connection, statusCode)
 
             when {
                 statusCode in 200..299 -> HopOutcome.Success(statusCode, contentType)
-                statusCode in REDIRECT_STATUS_CODES -> HopOutcome.Redirect(location)
-                !useGetRange && (statusCode == 405 || statusCode == 501 || statusCode == 403) ->
-                    HopOutcome.RetryWithGet
-
-                else -> HopOutcome.Error(
-                    ProbeResult.Failure(
-                        errorCode = UrlAdErrorCode.WEB_RENDER_ERROR,
-                        message = "HTTP $statusCode while probing ${UrlSanitizer.redactForLogging(urlString)}"
-                    )
+                HttpFetchSupport.isRedirect(statusCode) -> HopOutcome.Redirect(location)
+                !useGetRange && statusCode in HEAD_REJECTED_STATUS_CODES -> HopOutcome.RetryWithGet
+                else -> failure(
+                    UrlAdErrorCode.WEB_RENDER_ERROR,
+                    "HTTP $statusCode while probing ${UrlSanitizer.redactForLogging(urlString)}"
                 )
             }
         } catch (e: SocketTimeoutException) {
-            HopOutcome.Error(
-                ProbeResult.Failure(
-                    errorCode = UrlAdErrorCode.LOAD_TIMEOUT,
-                    message = "Preflight timed out after ${timeoutMs}ms",
-                    cause = e
-                )
-            )
+            failure(UrlAdErrorCode.LOAD_TIMEOUT, "Preflight timed out after ${timeoutMs}ms", e)
         } catch (e: SSLException) {
-            HopOutcome.Error(
-                ProbeResult.Failure(
-                    errorCode = UrlAdErrorCode.WEB_RENDER_ERROR,
-                    message = "TLS/SSL verification failed during preflight",
-                    cause = e
-                )
-            )
+            failure(UrlAdErrorCode.WEB_RENDER_ERROR, "TLS/SSL verification failed during preflight", e)
         } catch (e: UnknownHostException) {
-            HopOutcome.Error(
-                ProbeResult.Failure(
-                    errorCode = UrlAdErrorCode.NETWORK_UNAVAILABLE,
-                    message = "Unable to resolve ad host",
-                    cause = e
-                )
-            )
+            failure(UrlAdErrorCode.NETWORK_UNAVAILABLE, "Unable to resolve ad host", e)
         } catch (e: ConnectException) {
-            HopOutcome.Error(
-                ProbeResult.Failure(
-                    errorCode = UrlAdErrorCode.NETWORK_UNAVAILABLE,
-                    message = "Unable to connect to ad server",
-                    cause = e
-                )
-            )
+            failure(UrlAdErrorCode.NETWORK_UNAVAILABLE, "Unable to connect to ad server", e)
         } catch (e: NoRouteToHostException) {
-            HopOutcome.Error(
-                ProbeResult.Failure(
-                    errorCode = UrlAdErrorCode.NETWORK_UNAVAILABLE,
-                    message = "No route to ad server",
-                    cause = e
-                )
-            )
+            failure(UrlAdErrorCode.NETWORK_UNAVAILABLE, "No route to ad server", e)
         } catch (e: IOException) {
-            HopOutcome.Error(
-                ProbeResult.Failure(
-                    errorCode = UrlAdErrorCode.WEB_RENDER_ERROR,
-                    message = "I/O error during preflight: ${e.message.orEmpty()}",
-                    cause = e
-                )
-            )
+            failure(UrlAdErrorCode.WEB_RENDER_ERROR, "I/O error during preflight: ${e.message.orEmpty()}", e)
         } catch (e: URISyntaxException) {
-            HopOutcome.Error(
-                ProbeResult.Failure(
-                    errorCode = UrlAdErrorCode.WEB_RENDER_ERROR,
-                    message = "Malformed URL during preflight: ${e.message.orEmpty()}",
-                    cause = e
-                )
-            )
-        } catch (e: URISyntaxException) {
-            HopOutcome.Error(
-                ProbeResult.Failure(
-                    errorCode = UrlAdErrorCode.WEB_RENDER_ERROR,
-                    message = "Malformed URL during preflight: ${e.message.orEmpty()}",
-                    cause = e
-                )
-            )
+            failure(UrlAdErrorCode.WEB_RENDER_ERROR, "Malformed URL during preflight: ${e.message.orEmpty()}", e)
         } catch (e: IllegalArgumentException) {
-            HopOutcome.Error(
-                ProbeResult.Failure(
-                    errorCode = UrlAdErrorCode.WEB_RENDER_ERROR,
-                    message = "Invalid URL during preflight: ${e.message.orEmpty()}",
-                    cause = e
-                )
-            )
+            failure(UrlAdErrorCode.WEB_RENDER_ERROR, "Invalid URL during preflight: ${e.message.orEmpty()}", e)
         } finally {
-            connection?.let { conn ->
-                if (hasResponse) {
-                    try {
-                        conn.inputStream?.close()
-                    } catch (_: Exception) {
-                        // Ignore stream close errors on HEAD or non-2xx responses
-                    }
-                }
-                try {
-                    conn.errorStream?.close()
-                } catch (_: Exception) {
-                    // Ignore error stream close errors
-                }
-                conn.disconnect()
-            }
+            connection?.disconnect()
         }
     }
+
+    private fun failure(code: UrlAdErrorCode, message: String, cause: Throwable? = null): HopOutcome =
+        HopOutcome.Error(ProbeResult.Failure(errorCode = code, message = message, cause = cause))
 
     private fun closeResponseStreamQuietly(connection: HttpURLConnection, statusCode: Int) {
         val stream = try {
@@ -350,7 +270,8 @@ internal class HttpPreflightProber(
         data class Error(val failure: ProbeResult.Failure) : HopOutcome()
     }
 
-    companion object {
-        private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
+    private companion object {
+        /** Servers that refuse `HEAD` usually answer with one of these, so the probe retries with `GET`. */
+        val HEAD_REJECTED_STATUS_CODES = setOf(403, 405, 501)
     }
 }

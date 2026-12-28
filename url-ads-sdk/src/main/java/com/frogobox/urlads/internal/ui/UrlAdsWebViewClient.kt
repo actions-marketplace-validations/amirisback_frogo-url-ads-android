@@ -14,6 +14,7 @@ import com.frogobox.urlads.internal.security.UrlAdsLogger
 import com.frogobox.urlads.internal.security.UrlSanitizer
 import com.frogobox.urlads.internal.security.UrlValidationResult
 import com.frogobox.urlads.model.ClickBehavior
+import com.frogobox.urlads.model.UrlAdErrorCode
 import com.frogobox.urlads.model.UrlAdItem
 import com.frogobox.urlads.model.UrlAdsConfig
 
@@ -30,11 +31,11 @@ internal class UrlAdsWebViewClient(
     private val onPageReady: () -> Unit,
     private val onUserClick: (targetUrl: String) -> Unit,
     private val onOpenExternal: (targetUrl: String) -> Unit,
-    private val onRenderError: (reason: String) -> Unit,
+    private val onRenderError: (code: UrlAdErrorCode, reason: String) -> Unit,
     private val onRenderProcessCrashed: () -> Unit
 ) : WebViewClientCompat() {
 
-    private var nonGestureRedirects = 0
+    private var redirectHops = 0
     private var hasReportedPageReady = false
     private var hasFailed = false
 
@@ -55,12 +56,15 @@ internal class UrlAdsWebViewClient(
             return true
         }
 
-        val hasUserGesture = request.hasGesture()
+        val clickBehavior = config.resolveClickBehavior(adItem)
+        // Server redirects keep the gesture of the tap that started them. The tap was already reported.
+        val continuesReportedTap = request.hasGesture() && request.isRedirect &&
+            clickBehavior == ClickBehavior.IN_APP_WEBVIEW
 
-        if (hasUserGesture) {
-            nonGestureRedirects = 0
+        if (request.hasGesture() && !continuesReportedTap) {
+            redirectHops = 0
             onUserClick(targetUrl)
-            return when (config.resolveClickBehavior(adItem)) {
+            return when (clickBehavior) {
                 ClickBehavior.EXTERNAL_BROWSER -> {
                     onOpenExternal(targetUrl)
                     true
@@ -78,16 +82,16 @@ internal class UrlAdsWebViewClient(
         }
 
         // Block drive-by auto-redirects targeting Google Play Store without user gesture
-        if (UrlSanitizer.matchesDomain(validation.host, "play.google.com")) {
+        if (!continuesReportedTap && UrlSanitizer.matchesDomain(validation.host, "play.google.com")) {
             UrlAdsLogger.w("Blocked drive-by redirect to Play Store without user gesture")
             return true
         }
 
-        nonGestureRedirects++
-        if (nonGestureRedirects > UrlSanitizer.MAX_REDIRECT_HOPS) {
+        redirectHops++
+        if (redirectHops > UrlSanitizer.MAX_REDIRECT_HOPS) {
             UrlAdsLogger.w("Blocked WebView redirect chain exceeding ${UrlSanitizer.MAX_REDIRECT_HOPS} hops")
             view.stopLoading()
-            reportFailure("Redirect limit (${UrlSanitizer.MAX_REDIRECT_HOPS}) exceeded")
+            reportFailure(reason = "Redirect limit (${UrlSanitizer.MAX_REDIRECT_HOPS}) exceeded")
             return true
         }
 
@@ -96,7 +100,7 @@ internal class UrlAdsWebViewClient(
 
     override fun onPageFinished(view: WebView, url: String?) {
         super.onPageFinished(view, url)
-        nonGestureRedirects = 0
+        redirectHops = 0
         if (hasFailed || url == "about:blank") return
         if (!hasReportedPageReady) {
             hasReportedPageReady = true
@@ -113,14 +117,17 @@ internal class UrlAdsWebViewClient(
         val code = if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_RESOURCE_ERROR_GET_CODE)) {
             error.errorCode
         } else {
-            -1
+            ERROR_UNKNOWN
         }
         val description = if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_RESOURCE_ERROR_GET_DESCRIPTION)) {
             error.description.toString()
         } else {
             "Web resource error"
         }
-        reportFailure("WebView error ($code): $description")
+        reportFailure(
+            code = if (code == ERROR_TIMEOUT) UrlAdErrorCode.LOAD_TIMEOUT else UrlAdErrorCode.WEB_RENDER_ERROR,
+            reason = "WebView error ($code): $description"
+        )
     }
 
     override fun onReceivedHttpError(
@@ -130,7 +137,7 @@ internal class UrlAdsWebViewClient(
     ) {
         if (!request.isForMainFrame) return
         if (errorResponse.statusCode >= 400) {
-            reportFailure("HTTP ${errorResponse.statusCode} while rendering ad")
+            reportFailure(reason = "HTTP ${errorResponse.statusCode} while rendering ad")
         }
     }
 
@@ -142,7 +149,7 @@ internal class UrlAdsWebViewClient(
         // Security invariant: NEVER call handler.proceed() in any build variant.
         handler.cancel()
         view.stopLoading()
-        reportFailure("SSL certificate validation failed (code=${error.primaryError})")
+        reportFailure(reason = "SSL certificate validation failed (code=${error.primaryError})")
     }
 
     override fun onRenderProcessGone(
@@ -160,9 +167,9 @@ internal class UrlAdsWebViewClient(
         return true
     }
 
-    private fun reportFailure(reason: String) {
+    private fun reportFailure(code: UrlAdErrorCode = UrlAdErrorCode.WEB_RENDER_ERROR, reason: String) {
         if (hasFailed) return
         hasFailed = true
-        onRenderError(reason)
+        onRenderError(code, reason)
     }
 }

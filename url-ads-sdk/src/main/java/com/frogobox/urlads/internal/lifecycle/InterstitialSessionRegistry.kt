@@ -4,6 +4,8 @@ import com.frogobox.urlads.api.UrlInterstitialShowCallback
 import com.frogobox.urlads.internal.engine.SystemElapsedClock
 import com.frogobox.urlads.internal.engine.UrlAdsClock
 import com.frogobox.urlads.model.AdContentType
+import com.frogobox.urlads.model.UrlAdError
+import com.frogobox.urlads.model.UrlAdErrorCode
 import com.frogobox.urlads.model.UrlAdItem
 import com.frogobox.urlads.model.UrlAdsConfig
 import java.util.UUID
@@ -32,10 +34,14 @@ internal class InterstitialSession(
 /**
  * In-memory registry handing off active interstitial sessions via opaque 36-byte UUID tokens
  * so Activities never receive raw URLs or retain leaked host callbacks.
+ *
+ * The system can block a launch without telling the app, for example from the background. Such a
+ * session never attaches, so it expires after [orphanTtlMillis] and its callback gets `onAdError`.
  */
 internal class InterstitialSessionRegistry(
     private val clock: UrlAdsClock = SystemElapsedClock,
-    private val orphanTtlMillis: Long = DEFAULT_ORPHAN_TTL_MILLIS
+    private val orphanTtlMillis: Long = DEFAULT_ORPHAN_TTL_MILLIS,
+    private val scheduleSweep: (delayMillis: Long, sweep: () -> Unit) -> Unit = MainThreadDispatcher::postDelayed
 ) {
     private val lock = Any()
     private val sessions = HashMap<String, InterstitialSession>()
@@ -91,6 +97,7 @@ internal class InterstitialSessionRegistry(
         )
         sessions[token] = session
         displayAcquiredAtMs = null
+        scheduleSweep(orphanTtlMillis) { sweepOrphans() }
         session
     }
 
@@ -138,6 +145,7 @@ internal class InterstitialSessionRegistry(
             if (!session.attachedToActivity.get() && age >= orphanTtlMillis) {
                 iterator.remove()
                 removedCount++
+                reportLaunchBlocked(session)
             }
         }
         val pendingAcquiredAt = displayAcquiredAtMs
@@ -147,6 +155,19 @@ internal class InterstitialSessionRegistry(
             displayAcquiredAtMs = null
         }
         return removedCount
+    }
+
+    private fun reportLaunchBlocked(session: InterstitialSession) {
+        val callback = session.showCallback ?: return
+        MainThreadDispatcher.post {
+            callback.onAdError(
+                session.adItem,
+                UrlAdError(
+                    code = UrlAdErrorCode.INVALID_ACTIVITY_STATE,
+                    message = "The system did not open the interstitial, for example because the app was in the background"
+                )
+            )
+        }
     }
 
     companion object {

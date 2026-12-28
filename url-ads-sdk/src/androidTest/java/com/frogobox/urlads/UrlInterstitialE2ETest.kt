@@ -615,38 +615,11 @@ class UrlInterstitialE2ETest {
         return null
     }
 
-    private fun <T : View> findViewOfType(root: View, clazz: Class<T>): T? {
-        if (clazz.isInstance(root)) return clazz.cast(root)
-        if (root is ViewGroup) {
-            for (i in 0 until root.childCount) {
-                val found = findViewOfType(root.getChildAt(i), clazz)
-                if (found != null) return found
-            }
-        }
-        return null
-    }
+    private fun <T : View> findViewOfType(root: View, clazz: Class<T>): T? =
+        root.withDescendants().filterIsInstance(clazz).firstOrNull()
 
-    private fun findTextViewWithExactText(root: View, expectedText: String): TextView? {
-        if (root is TextView && root.text?.toString() == expectedText) {
-            return root
-        }
-        if (root is ViewGroup) {
-            for (i in 0 until root.childCount) {
-                val found = findTextViewWithExactText(root.getChildAt(i), expectedText)
-                if (found != null) return found
-            }
-        }
-        return null
-    }
-
-    private fun pollUntil(timeoutMs: Long, intervalMs: Long = 50L, condition: () -> Boolean): Boolean {
-        val deadline = SystemClock.uptimeMillis() + timeoutMs
-        while (SystemClock.uptimeMillis() < deadline) {
-            if (condition()) return true
-            SystemClock.sleep(intervalMs)
-        }
-        return condition()
-    }
+    private fun findTextViewWithExactText(root: View, expectedText: String): TextView? =
+        root.withDescendants().filterIsInstance<TextView>().firstOrNull { it.text?.toString() == expectedText }
 
     private companion object {
         const val ACTIVITY_TIMEOUT_MS = 8_000L

@@ -186,7 +186,7 @@ class MainActivityPlaygroundE2ETest {
         val initialCount = UrlAdsSdk.getActiveSourceCount()
         val customUrl = "https://example.org/promo"
 
-        composeRule.onNodeWithText("Ad URL (https://...)")
+        composeRule.onNodeWithText("Ad URL or shared text")
             .performScrollTo()
             .performTextInput(customUrl)
 

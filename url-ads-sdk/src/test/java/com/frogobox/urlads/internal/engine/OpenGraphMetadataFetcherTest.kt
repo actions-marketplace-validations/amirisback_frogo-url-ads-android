@@ -214,7 +214,7 @@ class OpenGraphMetadataFetcherTest {
 
     @Test
     fun isolatesOpenGraphCacheAcrossAllowedDomainPolicyChanges() {
-        OpenGraphMetadataFetcher.clearCacheForTesting()
+        OpenGraphMetadataFetcher.clearCache()
         val html = """
             <!doctype html>
             <html><head>
@@ -252,7 +252,36 @@ class OpenGraphMetadataFetcherTest {
             )
         } finally {
             server.stop(0)
-            OpenGraphMetadataFetcher.clearCacheForTesting()
+            OpenGraphMetadataFetcher.clearCache()
+        }
+    }
+
+    @Test
+    fun resolvesRelativeImagesAgainstThePageAfterRedirects() {
+        OpenGraphMetadataFetcher.clearCache()
+        val html = """<html><head><meta property="og:image" content="banner.png"></head></html>"""
+            .toByteArray(Charsets.UTF_8)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        try {
+            server.createContext("/short") { exchange ->
+                exchange.responseHeaders.add("Location", "/shop/item")
+                exchange.sendResponseHeaders(302, -1)
+                exchange.close()
+            }
+            server.createContext("/shop/item") { exchange ->
+                exchange.responseHeaders.add("Content-Type", "text/html")
+                exchange.sendResponseHeaders(200, html.size.toLong())
+                exchange.responseBody.use { it.write(html) }
+            }
+            server.start()
+            val origin = "http://127.0.0.1:${server.address.port}"
+
+            val metadata = OpenGraphMetadataFetcher.fetch("$origin/short", UrlAdsConfig.Builder().allowHttp(true).build())
+
+            assertEquals("$origin/shop/banner.png", metadata?.imageUrl)
+        } finally {
+            server.stop(0)
+            OpenGraphMetadataFetcher.clearCache()
         }
     }
 

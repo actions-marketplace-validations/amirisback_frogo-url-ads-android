@@ -1,7 +1,10 @@
 package com.frogobox.urlads.internal.lifecycle
 
+import com.frogobox.urlads.api.UrlInterstitialShowCallback
 import com.frogobox.urlads.internal.engine.UrlAdsClock
 import com.frogobox.urlads.model.AdContentType
+import com.frogobox.urlads.model.UrlAdError
+import com.frogobox.urlads.model.UrlAdErrorCode
 import com.frogobox.urlads.model.UrlAdItem
 import com.frogobox.urlads.model.UrlAdsConfig
 import org.junit.Assert.assertEquals
@@ -116,6 +119,44 @@ class InterstitialSessionRegistryTest {
         clock.nowMs += 120_000L
         assertEquals(0, registry.sweepOrphans())
         assertNotNull(registry.get(attachedSession.token))
+    }
+
+    @Test
+    fun blockedLaunchReportsAnErrorOnItsOwnAfterTtl() {
+        val clock = FakeClock(nowMs = 10_000L)
+        val scheduledSweeps = mutableListOf<Pair<Long, () -> Unit>>()
+        val registry = InterstitialSessionRegistry(
+            clock = clock,
+            orphanTtlMillis = 60_000L,
+            scheduleSweep = { delayMillis, sweep -> scheduledSweeps += delayMillis to sweep }
+        )
+        val errors = mutableListOf<UrlAdErrorCode>()
+        val callback = object : UrlInterstitialShowCallback {
+            override fun onAdShowed(adItem: UrlAdItem) = Unit
+            override fun onAdClicked(adItem: UrlAdItem, targetUrl: String) = Unit
+            override fun onAdDismissed(adItem: UrlAdItem) = Unit
+            override fun onAdError(adItem: UrlAdItem?, error: UrlAdError) {
+                errors += error.code
+            }
+        }
+        fun register() = registry.register(
+            adItem = sampleItem,
+            resolvedUrl = sampleItem.url,
+            resolvedContentType = AdContentType.WEB_PAGE,
+            configSnapshot = sampleConfig,
+            showCallback = callback
+        )
+
+        registry.markAttached(register().token)
+        register()
+        clock.nowMs += 60_000L
+        scheduledSweeps.forEach { (delayMillis, sweep) ->
+            assertEquals(60_000L, delayMillis)
+            sweep()
+        }
+
+        assertEquals("Only the launch that never opened may fail", listOf(UrlAdErrorCode.INVALID_ACTIVITY_STATE), errors)
+        assertEquals(1, registry.activeSessionCount())
     }
 
     @Test

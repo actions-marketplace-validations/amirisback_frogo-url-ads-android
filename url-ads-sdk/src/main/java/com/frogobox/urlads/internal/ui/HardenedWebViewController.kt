@@ -4,14 +4,13 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
-import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import com.frogobox.urlads.internal.security.UrlAdsLogger
 import com.frogobox.urlads.internal.security.UrlSanitizer
 import com.frogobox.urlads.internal.security.UrlValidationResult
 import com.frogobox.urlads.internal.security.WebViewSecurityConfig
 import com.frogobox.urlads.model.AdContentType
+import com.frogobox.urlads.model.UrlAdErrorCode
 import com.frogobox.urlads.model.UrlAdItem
 import com.frogobox.urlads.model.UrlAdsConfig
 
@@ -27,7 +26,7 @@ internal class HardenedWebViewController(
     private val onPageReady: () -> Unit,
     private val onUserClick: (String) -> Unit,
     private val onOpenExternal: (String) -> Unit,
-    private val onRenderError: (String) -> Unit,
+    private val onRenderError: (code: UrlAdErrorCode, reason: String) -> Unit,
     private val onRenderProcessCrashed: () -> Unit
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -56,9 +55,9 @@ internal class HardenedWebViewController(
             },
             onUserClick = onUserClick,
             onOpenExternal = onOpenExternal,
-            onRenderError = { reason ->
+            onRenderError = { code, reason ->
                 cancelTimeout()
-                onRenderError(reason)
+                onRenderError(code, reason)
             },
             onRenderProcessCrashed = {
                 cancelTimeout()
@@ -82,11 +81,14 @@ internal class HardenedWebViewController(
         val targetView = webView ?: return
         val validation = UrlSanitizer.validate(resolvedUrl, config)
         if (validation !is UrlValidationResult.Valid) {
-            onRenderError("Blocked unsafe URL before WebView load: ${(validation as UrlValidationResult.Invalid).reason}")
+            onRenderError(
+                UrlAdErrorCode.WEB_RENDER_ERROR,
+                "Blocked unsafe URL before WebView load: ${(validation as UrlValidationResult.Invalid).reason}"
+            )
             return
         }
         if (UrlSanitizer.isBlockedDownload(validation.normalizedUrl, null)) {
-            onRenderError("Blocked prohibited download URL before WebView load")
+            onRenderError(UrlAdErrorCode.WEB_RENDER_ERROR, "Blocked prohibited download URL before WebView load")
             return
         }
 
@@ -98,9 +100,7 @@ internal class HardenedWebViewController(
         WebViewSecurityConfig.configureJavaScript(targetView, enableJavaScript = !shouldRenderAsImage)
 
         if (shouldRenderAsImage) {
-            val safeClickUrl = adItem.clickUrl?.let { rawClick ->
-                (UrlSanitizer.validate(rawClick, config) as? UrlValidationResult.Valid)?.normalizedUrl
-            }
+            val safeClickUrl = adItem.clickUrl?.let { UrlSanitizer.normalizeOrNull(it, config) }
             val html = ImageHtmlWrapper.buildHtml(
                 imageUrl = validation.normalizedUrl,
                 clickUrl = safeClickUrl,
@@ -151,7 +151,7 @@ internal class HardenedWebViewController(
         target.onPause()
         target.setDownloadListener(null)
         target.webChromeClient = null
-        target.webViewClient = TeardownWebViewClient
+        target.webViewClient = RetiredWebViewClient
         (target.parent as? ViewGroup)?.removeView(target)
         target.removeAllViews()
         target.destroy()
@@ -162,7 +162,10 @@ internal class HardenedWebViewController(
         val runnable = Runnable {
             if (!tornDown) {
                 webView?.stopLoading()
-                onRenderError("Ad page load timed out after ${config.loadTimeoutMillis}ms")
+                onRenderError(
+                    UrlAdErrorCode.LOAD_TIMEOUT,
+                    "Ad page load timed out after ${config.loadTimeoutMillis}ms"
+                )
             }
         }
         timeoutRunnable = runnable
@@ -172,12 +175,5 @@ internal class HardenedWebViewController(
     private fun cancelTimeout() {
         timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         timeoutRunnable = null
-    }
-
-    private object TeardownWebViewClient : WebViewClient() {
-        override fun onRenderProcessGone(
-            view: WebView,
-            detail: RenderProcessGoneDetail
-        ): Boolean = true
     }
 }

@@ -44,68 +44,40 @@ internal enum class SocialCardVariant {
  */
 internal object AffiliateVariantRandomizer {
 
-    private val lock = Any()
     private val defaultRandom = Random()
-    private var lastShopeeIndex: Int = -1
-    private var lastPlayStoreIndex: Int = -1
-    private var lastSocialIndex: Int = -1
+    private val shopee = VariantPicker(ShopeeCardVariant.entries)
+    private val playStore = VariantPicker(PlayStoreCardVariant.entries)
+    private val social = VariantPicker(SocialCardVariant.entries)
 
-    @Volatile
-    internal var forcedShopeeVariantForTesting: ShopeeCardVariant? = null
+    fun nextShopeeVariant(random: Random = defaultRandom): ShopeeCardVariant = shopee.next(random)
 
-    @Volatile
-    internal var forcedPlayStoreVariantForTesting: PlayStoreCardVariant? = null
+    fun nextPlayStoreVariant(random: Random = defaultRandom): PlayStoreCardVariant = playStore.next(random)
 
-    @Volatile
-    internal var forcedSocialVariantForTesting: SocialCardVariant? = null
-
-    fun nextShopeeVariant(random: Random = defaultRandom): ShopeeCardVariant {
-        forcedShopeeVariantForTesting?.let { return it }
-        val values = ShopeeCardVariant.entries
-        synchronized(lock) {
-            val nextIndex = pickNonRepeatingIndex(values.size, lastShopeeIndex, random)
-            lastShopeeIndex = nextIndex
-            return values[nextIndex]
-        }
-    }
-
-    fun nextPlayStoreVariant(random: Random = defaultRandom): PlayStoreCardVariant {
-        forcedPlayStoreVariantForTesting?.let { return it }
-        val values = PlayStoreCardVariant.entries
-        synchronized(lock) {
-            val nextIndex = pickNonRepeatingIndex(values.size, lastPlayStoreIndex, random)
-            lastPlayStoreIndex = nextIndex
-            return values[nextIndex]
-        }
-    }
-
-    fun nextSocialVariant(random: Random = defaultRandom): SocialCardVariant {
-        forcedSocialVariantForTesting?.let { return it }
-        val values = SocialCardVariant.entries
-        synchronized(lock) {
-            val nextIndex = pickNonRepeatingIndex(values.size, lastSocialIndex, random)
-            lastSocialIndex = nextIndex
-            return values[nextIndex]
-        }
-    }
+    fun nextSocialVariant(random: Random = defaultRandom): SocialCardVariant = social.next(random)
 
     internal fun resetForTesting() {
-        forcedShopeeVariantForTesting = null
-        forcedPlayStoreVariantForTesting = null
-        forcedSocialVariantForTesting = null
-        synchronized(lock) {
-            lastShopeeIndex = -1
-            lastPlayStoreIndex = -1
-            lastSocialIndex = -1
+        listOf(shopee, playStore, social).forEach { it.reset() }
+    }
+
+    private class VariantPicker<T>(private val variants: List<T>) {
+        private var lastIndex: Int = NONE
+
+        @Synchronized
+        fun next(random: Random): T {
+            val index = if (lastIndex == NONE) {
+                random.nextInt(variants.size)
+            } else {
+                (lastIndex + 1 + random.nextInt(variants.size - 1)) % variants.size
+            }
+            lastIndex = index
+            return variants[index]
+        }
+
+        @Synchronized
+        fun reset() {
+            lastIndex = NONE
         }
     }
 
-    private fun pickNonRepeatingIndex(size: Int, lastIndex: Int, random: Random): Int {
-        if (size <= 1) return 0
-        if (lastIndex !in 0 until size) {
-            return random.nextInt(size)
-        }
-        val offset = 1 + random.nextInt(size - 1)
-        return (lastIndex + offset) % size
-    }
+    private const val NONE = -1
 }
