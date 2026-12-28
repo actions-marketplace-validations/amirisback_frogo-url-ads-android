@@ -23,6 +23,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.animation.doOnEnd
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withClip
@@ -443,7 +444,6 @@ internal class InteractiveSwipeDeckView @JvmOverloads constructor(
             }
             outlineProvider = AffiliateUiPrimitives.roundedOutlineProvider(radiusPx)
             clipToOutline = true
-            isClickable = true
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         }
 
@@ -464,6 +464,8 @@ internal class InteractiveSwipeDeckView @JvmOverloads constructor(
         }
         frontCard.addView(borderOverlay)
         addView(frontCard)
+        // The deck itself handles touches. A clickable card would swallow every swipe.
+        isClickable = true
     }
 
     fun setScreenshots(images: List<Bitmap>) {
@@ -522,24 +524,34 @@ internal class InteractiveSwipeDeckView @JvmOverloads constructor(
                 return true
             }
 
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP -> {
                 val dx = event.x - downX
-                frontCard.animate().translationX(0f).rotation(0f).setDuration(140L).start()
+                springBack()
                 if (abs(dx) > AffiliateUiPrimitives.dpToPx(context, 36f)) {
                     advanceNext(if (dx < 0f) 1 else -1)
-                } else if (event.actionMasked == MotionEvent.ACTION_UP) {
-                    advanceNext(1)
+                } else {
                     performClick()
                 }
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                springBack()
                 return true
             }
         }
         return super.onTouchEvent(event)
     }
 
+    /** Also reached through accessibility services, which click without touch events. */
     override fun performClick(): Boolean {
         super.performClick()
+        advanceNext(1)
         return true
+    }
+
+    private fun springBack() {
+        frontCard.animate().translationX(0f).rotation(0f).setDuration(140L).start()
     }
 
     fun release() {
@@ -660,6 +672,11 @@ internal class ReactionBurstCanvasView @JvmOverloads constructor(
                 if (particles.isEmpty()) {
                     cancel()
                 }
+            }
+            // With system animations turned off the animator ends at once and would leave the icons on screen
+            doOnEnd {
+                particles.clear()
+                invalidate()
             }
             start()
         }
