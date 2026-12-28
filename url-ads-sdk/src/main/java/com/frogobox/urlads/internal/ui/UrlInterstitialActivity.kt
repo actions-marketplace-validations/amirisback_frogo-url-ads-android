@@ -825,12 +825,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
                 onOpenExternal = { targetUrl ->
                     launchExternalBrowser(activeSession, targetUrl)
                 },
-                onRenderError = { reason ->
-                    val code = if (reason.contains("timed out", ignoreCase = true)) {
-                        UrlAdErrorCode.LOAD_TIMEOUT
-                    } else {
-                        UrlAdErrorCode.WEB_RENDER_ERROR
-                    }
+                onRenderError = { code, reason ->
                     showFatalErrorState(activeSession, UrlAdError(code = code, message = reason))
                 },
                 onRenderProcessCrashed = {
@@ -933,6 +928,10 @@ internal class UrlInterstitialActivity : ComponentActivity() {
         loadingOverlay.visibility = View.GONE
         topProgressBar.visibility = View.GONE
         errorOverlay.visibility = View.VISIBLE
+        // An in-app page would open underneath the error message, where nobody can see it
+        if (activeSession.configSnapshot.resolveClickBehavior(activeSession.adItem) == ClickBehavior.IN_APP_WEBVIEW) {
+            ctaDock?.visibility = View.GONE
+        }
 
         // Play Store Better Ads mandate: error pages MUST enable Close immediately (0s)
         countdownController?.unlockImmediately()

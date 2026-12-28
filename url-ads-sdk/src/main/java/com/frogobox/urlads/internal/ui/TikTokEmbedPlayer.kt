@@ -1,6 +1,5 @@
 package com.frogobox.urlads.internal.ui
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.view.View
@@ -66,7 +65,6 @@ internal object TikTokEmbedPlayer {
     """.trimIndent()
 
     /** Returns null when the device has no usable WebView. */
-    @SuppressLint("SetJavaScriptEnabled")
     fun createView(
         context: Context,
         videoId: String,
@@ -97,7 +95,7 @@ internal object TikTokEmbedPlayer {
 
     fun release(webView: WebView) {
         webView.stopLoading()
-        webView.webViewClient = WebViewClient()
+        webView.webViewClient = RetiredWebViewClient
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
     }
