@@ -20,7 +20,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.VideoView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.withClip
 import com.frogobox.urlads.R
@@ -53,7 +52,7 @@ internal data class AffiliateBindData(
 internal data class RenderedVariantHandles(
     val productImageView: ImageView? = null,
     val appIconImageView: ImageView? = null,
-    val videoView: VideoView? = null,
+    val videoView: MutedLoopingVideoView? = null,
     val titleView: TextView,
     val subtitleView: TextView? = null,
     val authorView: TextView? = null,

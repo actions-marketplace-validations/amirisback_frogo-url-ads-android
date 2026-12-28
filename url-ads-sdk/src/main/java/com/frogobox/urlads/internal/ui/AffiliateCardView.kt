@@ -3,11 +3,9 @@ package com.frogobox.urlads.internal.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
-import android.media.MediaPlayer
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.VideoView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.scale
 import androidx.core.net.toUri
@@ -382,8 +380,9 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
                 if (safeVideoUrl != null && videoTarget != null && !isStale(generation)) {
                     MainThreadDispatcher.post {
                         if (!isStale(generation)) {
-                            handles.placeholderView?.visibility = View.GONE
-                            startMutedLoopingVideo(videoTarget, safeVideoUrl)
+                            videoTarget.play(safeVideoUrl.toUri()) {
+                                handles.placeholderView?.visibility = View.GONE
+                            }
                         }
                     }
                 }
@@ -477,26 +476,6 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
         ambientScrimView.animate().alpha(1f).setDuration(320L).start()
     }
 
-    private fun startMutedLoopingVideo(target: VideoView, safeVideoUrl: String) {
-        try {
-            target.setOnPreparedListener { mp: MediaPlayer ->
-                if (released.get()) return@setOnPreparedListener
-                mp.setVolume(0f, 0f)
-                mp.isLooping = true
-                target.visibility = View.VISIBLE
-                target.animate().alpha(1f).setDuration(260L).start()
-                target.start()
-            }
-            target.setOnErrorListener { _, _, _ ->
-                target.visibility = View.GONE
-                true
-            }
-            target.setVideoURI(safeVideoUrl.toUri())
-        } catch (_: Exception) {
-            target.visibility = View.GONE
-        }
-    }
-
     fun applyInsets(topPx: Int, bottomPx: Int, leftPx: Int, rightPx: Int, landscapeCompact: Boolean) {
         boundInsetsTop = topPx
         boundInsetsBottom = bottomPx
@@ -508,10 +487,12 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
 
     fun onHostResume() {
         activeHandles?.onHostResume?.invoke()
+        activeHandles?.videoView?.onHostResume()
     }
 
     fun onHostPause() {
         activeHandles?.onHostPause?.invoke()
+        activeHandles?.videoView?.onHostPause()
     }
 
     fun release() {
@@ -528,15 +509,7 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
             ambientScrimView.alpha = 0f
             replaceAmbientBitmapRef(null)
             activeHandles?.onRelease?.invoke()
-            activeHandles?.videoView?.let { vv ->
-                try {
-                    vv.setOnPreparedListener(null)
-                    vv.setOnErrorListener(null)
-                    vv.stopPlayback()
-                } catch (_: Exception) {
-                    // Ignore teardown errors when VideoView was never started
-                }
-            }
+            activeHandles?.videoView?.release()
             activeHandles = null
         }
     }

@@ -11,7 +11,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.VideoView
 import androidx.core.content.ContextCompat
 import com.frogobox.urlads.R
 import com.frogobox.urlads.model.AffiliatePlatform
@@ -58,9 +57,7 @@ internal object ShopeeVariantRenderer {
         }
         container.addView(fullScreenImage)
 
-        val videoView = VideoView(context).apply {
-            visibility = View.GONE
-            alpha = 0f
+        val videoView = MutedLoopingVideoView(context).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
