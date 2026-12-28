@@ -10,12 +10,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.scale
 import androidx.core.net.toUri
 import com.frogobox.urlads.R
-import com.frogobox.urlads.internal.engine.OpenGraphMetadataFetcher
 import com.frogobox.urlads.internal.lifecycle.MainThreadDispatcher
 import com.frogobox.urlads.internal.lifecycle.UrlAdsRuntime
 import com.frogobox.urlads.internal.security.UrlAdsLogger
-import com.frogobox.urlads.internal.security.UrlSanitizer
-import com.frogobox.urlads.internal.security.UrlValidationResult
 import com.frogobox.urlads.model.AffiliatePlatform
 import com.frogobox.urlads.model.UrlAdItem
 import com.frogobox.urlads.model.UrlAdsConfig
@@ -56,35 +53,29 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
         setBackgroundColor(backdropColor)
 
         rootLayer = FrameLayout(context).apply {
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            layoutParams = fillFrameParams()
         }
 
         ambientBackdropView = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             alpha = 0f
             visibility = View.GONE
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            layoutParams = fillFrameParams()
         }
         rootLayer.addView(ambientBackdropView)
 
         ambientScrimView = View(context).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(
-                    ContextCompat.getColor(context, R.color.urlads_ambient_tint),
-                    backdropColor
-                )
-            )
+            background = buildAmbientScrim()
             alpha = 0f
             visibility = View.GONE
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            layoutParams = fillFrameParams()
         }
         rootLayer.addView(ambientScrimView)
 
         contentLayer = FrameLayout(context).apply {
             // Only the CTA opens the ad, so a tap that misses the close button is not a click.
             filterTouchesWhenObscured = true
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            layoutParams = fillFrameParams()
         }
         rootLayer.addView(contentLayer)
         addView(rootLayer)
@@ -106,11 +97,8 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
         val platform = affiliate?.platform ?: AffiliatePlatform.detect(resolvedUrl)
         val palette = AffiliateUiPrimitives.resolvePalette(context, platform)
         val destinationUrl = adItem.clickUrl ?: resolvedUrl
-        val isPlayStore = platform == AffiliatePlatform.PLAY_STORE
         val tikTokVideoId = TikTokEmbedPlayer.resolveVideoId(affiliate, resolvedUrl, config)
-        val isSocialOrCreator = platform.isSocialOrCreator && tikTokVideoId == null
-        val isYouTubeVideo = platform == AffiliatePlatform.YOUTUBE &&
-            AffiliatePlatform.extractYouTubeVideoId(resolvedUrl) != null
+        val kind = resolveKind(platform, resolvedUrl, hasTikTokVideo = tikTokVideoId != null)
 
         rootLayer.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
@@ -137,12 +125,12 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
         val handles = when {
             tikTokVideoId != null ->
                 TikTokVideoCardRenderer.render(context, contentLayer, bindData, tikTokVideoId, config)
-            isPlayStore -> {
+            kind == AffiliateCardKind.PLAY_STORE -> {
                 val variant = AffiliateVariantRandomizer.nextPlayStoreVariant()
                 UrlAdsLogger.d("Rendering Play Store ad variant: $variant")
                 PlayStoreVariantRenderer.render(context, contentLayer, variant, bindData)
             }
-            isSocialOrCreator -> {
+            kind != AffiliateCardKind.MARKETPLACE -> {
                 val variant = AffiliateVariantRandomizer.nextSocialVariant()
                 UrlAdsLogger.d("Rendering social/creator ad variant: $variant (platform=$platform)")
                 SocialCreatorVariantRenderer.render(context, contentLayer, variant, bindData, resolvedUrl)
@@ -155,276 +143,165 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
         }
         activeHandles = handles
 
-        // Resolve real media asynchronously: explicit URLs first, then Open Graph metadata
-        val explicitImage = affiliate?.imageUrl?.takeIf { it.isNotBlank() }
-        val explicitVideo = affiliate?.videoUrl?.takeIf { it.isNotBlank() }
-        val ogCandidates = buildList {
-            affiliate?.productPageUrl?.takeIf { it.isNotBlank() }?.let(::add)
-            add(resolvedUrl)
-        }
-
+        val loader = AffiliateMediaLoader(affiliate, platform, kind, resolvedUrl, config) { isStale(generation) }
         mediaTask = try {
-            UrlAdsRuntime.mediaExecutor.submit {
-                if (isStale(generation)) return@submit
-
-                var resolvedImageUrl = explicitImage
-                var resolvedAvatarUrl: String? = if (isSocialOrCreator && !isYouTubeVideo) explicitImage else null
-                var resolvedVideoUrl = explicitVideo
-                var fetchedTitle: String? = null
-                var fetchedDescription: String? = null
-                var remoteGalleryUrls: List<String> = affiliate?.galleryUrls.orEmpty()
-
-                val needsMetadata = resolvedImageUrl == null ||
-                    resolvedVideoUrl == null ||
-                    bindData.initialTitle == null ||
-                    isPlayStore ||
-                    isSocialOrCreator ||
-                    platform == AffiliatePlatform.OTHER
-
-                if (needsMetadata) {
-                    val og = OpenGraphMetadataFetcher.fetchBest(ogCandidates, config)
-                    if (og != null && !isStale(generation)) {
-                        if (resolvedImageUrl == null) resolvedImageUrl = og.imageUrl
-                        if (resolvedAvatarUrl == null) resolvedAvatarUrl = if (!isYouTubeVideo) og.imageUrl else null
-                        if (resolvedVideoUrl == null) resolvedVideoUrl = og.videoUrl
-                        if (bindData.initialTitle == null) fetchedTitle = og.title
-                        fetchedDescription = og.description
-                        if (remoteGalleryUrls.isEmpty() && og.screenshotUrls.isNotEmpty()) {
-                            remoteGalleryUrls = og.screenshotUrls
-                        }
-                    }
-                }
-
-                if ((fetchedTitle != null || fetchedDescription != null) && !isStale(generation)) {
-                    MainThreadDispatcher.post {
-                        if (!isStale(generation)) {
-                            if (fetchedTitle != null) {
-                                handles.titleView.text = fetchedTitle
-                            }
-                            if (!fetchedDescription.isNullOrBlank()) {
-                                handles.subtitleView?.let { sub ->
-                                    sub.text = fetchedDescription
-                                    sub.visibility = View.VISIBLE
-                                }
-                            }
-                        }
-                    }
-                }
-
-                val bitmap: Bitmap? = if (resolvedImageUrl != null && !isStale(generation)) {
-                    SafeImageLoader.loadBitmap(resolvedImageUrl, config)
-                } else {
-                    null
-                }
-
-                val avatarBitmap: Bitmap? = when {
-                    isStale(generation) -> null
-                    !isSocialOrCreator -> null
-                    resolvedAvatarUrl == null -> null
-                    resolvedAvatarUrl == resolvedImageUrl -> bitmap
-                    else -> SafeImageLoader.loadBitmap(resolvedAvatarUrl, config)
-                }
-
-                val galleryBitmaps: List<Bitmap> = if (isSocialOrCreator && remoteGalleryUrls.isNotEmpty() && !isStale(generation)) {
-                    remoteGalleryUrls.take(3).mapNotNull { url ->
-                        if (isStale(generation)) null else SafeImageLoader.loadBitmap(url, config)
-                    }
-                } else {
-                    emptyList()
-                }
-
-                val playStoreDeckBitmaps: List<Bitmap> = if (isPlayStore && handles.onScreenshotsReady != null && remoteGalleryUrls.isNotEmpty() && !isStale(generation)) {
-                    remoteGalleryUrls.take(4).mapNotNull { url ->
-                        if (isStale(generation)) null else SafeImageLoader.loadBitmap(url, config)
-                    }
-                } else {
-                    emptyList()
-                }
-
-                val screenshotBitmap: Bitmap? = when {
-                    !isPlayStore || isStale(generation) -> null
-                    playStoreDeckBitmaps.isNotEmpty() -> playStoreDeckBitmaps.first()
-                    remoteGalleryUrls.isNotEmpty() -> SafeImageLoader.loadBitmap(remoteGalleryUrls.random(), config)
-                    else -> null
-                }
-
-                if (isStale(generation)) {
-                    recycleUnusedBitmaps(bitmap, avatarBitmap, screenshotBitmap, null, galleryBitmaps, playStoreDeckBitmaps)
-                    return@submit
-                }
-
-                if (bitmap != null || avatarBitmap != null || screenshotBitmap != null || galleryBitmaps.isNotEmpty()) {
-                    val backdropSource = when {
-                        isPlayStore && screenshotBitmap != null -> null
-                        isSocialOrCreator && galleryBitmaps.isNotEmpty() -> galleryBitmaps.first()
-                        isPlayStore || isSocialOrCreator -> bitmap ?: avatarBitmap
-                        else -> null
-                    }
-                    val useCrispPostBackdrop = isSocialOrCreator && galleryBitmaps.isNotEmpty()
-                    val ambientFallback = if (!useCrispPostBackdrop && backdropSource != null) {
-                        buildAmbientBackdropBitmap(backdropSource)
-                    } else {
-                        null
-                    }
-                    MainThreadDispatcher.post {
-                        if (!isStale(generation)) {
-                            handles.placeholderView?.let { placeholder ->
-                                placeholder.animate().alpha(0f).setDuration(200L)
-                                    .withEndAction { placeholder.visibility = View.GONE }
-                                    .start()
-                            }
-
-                            if (isPlayStore) {
-                                if (screenshotBitmap != null) {
-                                    applyScreenshotBackdrop(
-                                        screenshot = screenshotBitmap,
-                                        ownForRecycle = playStoreDeckBitmaps.isEmpty()
-                                    )
-                                } else {
-                                    applyAmbientBackdrop(ambientFallback)
-                                }
-                                if (playStoreDeckBitmaps.isNotEmpty()) {
-                                    handles.onScreenshotsReady?.invoke(playStoreDeckBitmaps)
-                                } else if (bitmap != null) {
-                                    handles.onScreenshotsReady?.invoke(listOf(bitmap))
-                                }
-                                if (bitmap != null) {
-                                    handles.appIconImageView?.setImageBitmap(bitmap)
-                                    handles.iconRevealView?.let { reveal ->
-                                        reveal.visibility = View.VISIBLE
-                                        reveal.animate()
-                                            .alpha(1f)
-                                            .scaleX(1f)
-                                            .scaleY(1f)
-                                            .setDuration(280L)
-                                            .start()
-                                    }
-                                }
-                            } else if (isSocialOrCreator) {
-                                if (useCrispPostBackdrop) {
-                                    applyScreenshotBackdrop(galleryBitmaps.first(), ownForRecycle = false)
-                                } else {
-                                    applyAmbientBackdrop(ambientFallback)
-                                }
-                                if (isYouTubeVideo && bitmap != null) {
-                                    handles.productImageView?.setImageBitmap(bitmap)
-                                    handles.iconRevealView?.let { reveal ->
-                                        reveal.visibility = View.VISIBLE
-                                        reveal.animate()
-                                            .alpha(1f)
-                                            .scaleX(1f)
-                                            .scaleY(1f)
-                                            .setDuration(280L)
-                                            .start()
-                                    }
-                                }
-                                if (avatarBitmap != null) {
-                                    handles.appIconImageView?.let { avatar ->
-                                        avatar.setImageBitmap(avatarBitmap)
-                                        avatar.visibility = View.VISIBLE
-                                        avatar.animate().alpha(1f).setDuration(280L).start()
-                                    }
-                                }
-                                if (galleryBitmaps.isNotEmpty() && handles.galleryImageViews.isNotEmpty()) {
-                                    handles.galleryImageViews.forEachIndexed { idx, imgView ->
-                                        val tileBmp = galleryBitmaps.getOrNull(idx)
-                                        if (tileBmp != null) {
-                                            imgView.setImageBitmap(tileBmp)
-                                            (imgView.parent as? View)?.visibility = View.VISIBLE
-                                        } else {
-                                            (imgView.parent as? View)?.visibility = View.GONE
-                                        }
-                                    }
-                                    handles.galleryContainer?.let { row ->
-                                        row.visibility = View.VISIBLE
-                                        row.animate().alpha(1f).setDuration(280L).start()
-                                    }
-                                }
-                            } else if (bitmap != null) {
-                                handles.productImageView?.let { img ->
-                                    img.setImageBitmap(bitmap)
-                                    img.visibility = View.VISIBLE
-                                    img.animate().alpha(1f).setDuration(280L).start()
-                                }
-                            }
-                        } else {
-                            recycleUnusedBitmaps(
-                                bitmap,
-                                avatarBitmap,
-                                screenshotBitmap,
-                                ambientFallback,
-                                galleryBitmaps,
-                                playStoreDeckBitmaps
-                            )
-                        }
-                    }
-                } else if (!isStale(generation)) {
-                    MainThreadDispatcher.post {
-                        if (!isStale(generation)) {
-                            handles.placeholderView
-                                ?.findViewWithTag<View>(AffiliateUiPrimitives.TAG_LOADING_ROW)
-                                ?.visibility = View.GONE
-                        }
-                    }
-                }
-
-                val safeVideoUrl = resolvedVideoUrl?.let { candidate ->
-                    val check = UrlSanitizer.validate(candidate, config)
-                    if (check is UrlValidationResult.Valid && UrlSanitizer.isLikelyDirectVideoUrl(check.normalizedUrl)) {
-                        check.normalizedUrl
-                    } else {
-                        null
-                    }
-                }
-                val videoTarget = handles.videoView
-                if (safeVideoUrl != null && videoTarget != null && !isStale(generation)) {
-                    MainThreadDispatcher.post {
-                        if (!isStale(generation)) {
-                            videoTarget.play(safeVideoUrl.toUri()) {
-                                handles.placeholderView?.visibility = View.GONE
-                            }
-                        }
-                    }
-                }
-            }
+            UrlAdsRuntime.mediaExecutor.submit { loadMedia(loader, bindData, handles, kind, generation) }
         } catch (e: RejectedExecutionException) {
             UrlAdsLogger.w("Affiliate media executor rejected load task", e)
-            handles.placeholderView
-                ?.findViewWithTag<View>(AffiliateUiPrimitives.TAG_LOADING_ROW)
-                ?.visibility = View.GONE
+            hideLoadingRow(handles)
             null
         }
 
         applyInsets(boundInsetsTop, boundInsetsBottom, boundInsetsLeft, boundInsetsRight, boundLandscapeCompact)
     }
 
-    private fun isStale(generation: Int): Boolean =
-        released.get() || bindGeneration.get() != generation
+    private fun resolveKind(
+        platform: AffiliatePlatform,
+        resolvedUrl: String,
+        hasTikTokVideo: Boolean
+    ): AffiliateCardKind = when {
+        platform == AffiliatePlatform.PLAY_STORE -> AffiliateCardKind.PLAY_STORE
+        hasTikTokVideo || !platform.isSocialOrCreator -> AffiliateCardKind.MARKETPLACE
+        platform == AffiliatePlatform.YOUTUBE && AffiliatePlatform.extractYouTubeVideoId(resolvedUrl) != null ->
+            AffiliateCardKind.YOUTUBE_VIDEO
+        else -> AffiliateCardKind.SOCIAL
+    }
 
-    private fun recycleUnusedBitmaps(
-        bitmap: Bitmap?,
-        avatarBitmap: Bitmap?,
-        screenshotBitmap: Bitmap?,
-        ambientFallback: Bitmap?,
-        galleryBitmaps: List<Bitmap>,
-        playStoreDeckBitmaps: List<Bitmap>
+    /** Runs on a background thread and shows each part as soon as it is there: texts, pictures, then video. */
+    private fun loadMedia(
+        loader: AffiliateMediaLoader,
+        bindData: AffiliateBindData,
+        handles: RenderedVariantHandles,
+        kind: AffiliateCardKind,
+        generation: Int
     ) {
-        val unique = ArrayList<Bitmap>()
-        fun collect(bmp: Bitmap?) {
-            if (bmp != null && unique.none { it === bmp }) {
-                unique.add(bmp)
+        if (isStale(generation)) return
+        val links = loader.resolveLinks(needsTitle = bindData.initialTitle == null)
+        postIfCurrent(generation) { showTexts(handles, links) }
+
+        val bitmaps = loader.loadBitmaps(links, loadsDeck = handles.onScreenshotsReady != null)
+        if (bitmaps.isEmpty) {
+            postIfCurrent(generation) { hideLoadingRow(handles) }
+        } else {
+            val ambient = backdropSource(kind, bitmaps)?.let(::buildAmbientBackdropBitmap)
+            postIfCurrent(generation, otherwise = { bitmaps.recycle(ambient) }) {
+                showPictures(handles, kind, bitmaps, ambient)
             }
         }
-        collect(bitmap)
-        collect(avatarBitmap)
-        collect(screenshotBitmap)
-        collect(ambientFallback)
-        galleryBitmaps.forEach(::collect)
-        playStoreDeckBitmaps.forEach(::collect)
-        unique.forEach { bmp ->
-            if (!bmp.isRecycled) bmp.recycle()
+
+        if (links.videoUrl != null) {
+            postIfCurrent(generation) {
+                handles.videoView?.play(links.videoUrl.toUri()) { handles.placeholderView?.visibility = View.GONE }
+            }
         }
     }
+
+    private fun postIfCurrent(generation: Int, otherwise: () -> Unit = {}, action: () -> Unit) {
+        MainThreadDispatcher.post { if (isStale(generation)) otherwise() else action() }
+    }
+
+    private fun showTexts(handles: RenderedVariantHandles, links: AffiliateMediaLinks) {
+        links.fetchedTitle?.let { handles.titleView.text = it }
+        if (!links.fetchedDescription.isNullOrBlank()) {
+            handles.subtitleView?.let { subtitle ->
+                subtitle.text = links.fetchedDescription
+                subtitle.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    /** The picture to blur behind the card, or null when a sharp picture or none is used. */
+    private fun backdropSource(kind: AffiliateCardKind, bitmaps: AffiliateBitmaps): Bitmap? = when {
+        kind == AffiliateCardKind.MARKETPLACE -> null
+        bitmaps.screenshot != null || bitmaps.gallery.isNotEmpty() -> null
+        else -> bitmaps.main ?: bitmaps.avatar
+    }
+
+    private fun showPictures(
+        handles: RenderedVariantHandles,
+        kind: AffiliateCardKind,
+        bitmaps: AffiliateBitmaps,
+        ambient: Bitmap?
+    ) {
+        handles.placeholderView?.let { placeholder ->
+            placeholder.animate().alpha(0f).setDuration(200L)
+                .withEndAction { placeholder.visibility = View.GONE }
+                .start()
+        }
+        when (kind) {
+            AffiliateCardKind.PLAY_STORE -> showPlayStorePictures(handles, bitmaps, ambient)
+            AffiliateCardKind.YOUTUBE_VIDEO, AffiliateCardKind.SOCIAL ->
+                showProfilePictures(handles, kind, bitmaps, ambient)
+            AffiliateCardKind.MARKETPLACE -> bitmaps.main?.let { fadeIn(handles.productImageView, it) }
+        }
+    }
+
+    private fun showPlayStorePictures(handles: RenderedVariantHandles, bitmaps: AffiliateBitmaps, ambient: Bitmap?) {
+        if (bitmaps.screenshot != null) {
+            applyScreenshotBackdrop(bitmaps.screenshot, ownForRecycle = bitmaps.screenshotDeck.isEmpty())
+        } else {
+            applyAmbientBackdrop(ambient)
+        }
+        val deck = bitmaps.screenshotDeck.ifEmpty { listOfNotNull(bitmaps.main) }
+        if (deck.isNotEmpty()) handles.onScreenshotsReady?.invoke(deck)
+        if (bitmaps.main != null) {
+            handles.appIconImageView?.setImageBitmap(bitmaps.main)
+            reveal(handles.iconRevealView)
+        }
+    }
+
+    private fun showProfilePictures(
+        handles: RenderedVariantHandles,
+        kind: AffiliateCardKind,
+        bitmaps: AffiliateBitmaps,
+        ambient: Bitmap?
+    ) {
+        val latestPost = bitmaps.gallery.firstOrNull()
+        if (latestPost != null) {
+            applyScreenshotBackdrop(latestPost, ownForRecycle = false)
+        } else {
+            applyAmbientBackdrop(ambient)
+        }
+        if (kind == AffiliateCardKind.YOUTUBE_VIDEO && bitmaps.main != null) {
+            handles.productImageView?.setImageBitmap(bitmaps.main)
+            reveal(handles.iconRevealView)
+        }
+        bitmaps.avatar?.let { fadeIn(handles.appIconImageView, it) }
+        if (bitmaps.gallery.isNotEmpty() && handles.galleryImageViews.isNotEmpty()) {
+            handles.galleryImageViews.forEachIndexed { index, tile ->
+                val picture = bitmaps.gallery.getOrNull(index)
+                if (picture != null) tile.setImageBitmap(picture)
+                (tile.parent as? View)?.visibility = if (picture != null) View.VISIBLE else View.GONE
+            }
+            fadeIn(handles.galleryContainer)
+        }
+    }
+
+    private fun fadeIn(target: ImageView?, picture: Bitmap) {
+        target?.setImageBitmap(picture)
+        fadeIn(target)
+    }
+
+    private fun fadeIn(target: View?) {
+        if (target == null) return
+        target.visibility = View.VISIBLE
+        target.animate().alpha(1f).setDuration(REVEAL_MILLIS).start()
+    }
+
+    private fun reveal(target: View?) {
+        if (target == null) return
+        target.visibility = View.VISIBLE
+        target.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(REVEAL_MILLIS).start()
+    }
+
+    private fun hideLoadingRow(handles: RenderedVariantHandles) {
+        handles.placeholderView
+            ?.findViewWithTag<View>(AffiliateUiPrimitives.TAG_LOADING_ROW)
+            ?.visibility = View.GONE
+    }
+
+    private fun isStale(generation: Int): Boolean =
+        released.get() || bindGeneration.get() != generation
 
     private fun replaceAmbientBitmapRef(newOwned: Bitmap?) {
         val previous = ambientBitmapRef
@@ -445,23 +322,29 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
 
     private fun applyAmbientBackdrop(ambientCopy: Bitmap?) {
         if (ambientCopy == null) return
-        val backdropColor = ContextCompat.getColor(context, R.color.urlads_backdrop_canvas)
-        ambientScrimView.background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(
-                ContextCompat.getColor(context, R.color.urlads_ambient_tint),
-                backdropColor
-            )
+        ambientScrimView.background = buildAmbientScrim()
+        showBackdrop(ambientCopy, ownedBitmap = ambientCopy, backdropAlpha = 0.65f)
+    }
+
+    private fun buildAmbientScrim(): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(
+            ContextCompat.getColor(context, R.color.urlads_ambient_tint),
+            ContextCompat.getColor(context, R.color.urlads_backdrop_canvas)
         )
-        ambientBackdropView.setImageBitmap(ambientCopy)
-        replaceAmbientBitmapRef(ambientCopy)
+    )
+
+    /** [ownedBitmap] is recycled when the backdrop changes. Pass null when other views show it too. */
+    private fun showBackdrop(picture: Bitmap, ownedBitmap: Bitmap?, backdropAlpha: Float) {
+        ambientBackdropView.setImageBitmap(picture)
+        replaceAmbientBitmapRef(ownedBitmap)
         ambientBackdropView.visibility = View.VISIBLE
         ambientScrimView.visibility = View.VISIBLE
-        ambientBackdropView.animate().alpha(0.65f).setDuration(320L).start()
+        ambientBackdropView.animate().alpha(backdropAlpha).setDuration(320L).start()
         ambientScrimView.animate().alpha(1f).setDuration(320L).start()
     }
 
-    private fun applyScreenshotBackdrop(screenshot: Bitmap, ownForRecycle: Boolean = true) {
+    private fun applyScreenshotBackdrop(screenshot: Bitmap, ownForRecycle: Boolean) {
         ambientScrimView.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(
@@ -471,12 +354,7 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
                 0xF20B0D12.toInt()
             )
         )
-        ambientBackdropView.setImageBitmap(screenshot)
-        replaceAmbientBitmapRef(if (ownForRecycle) screenshot else null)
-        ambientBackdropView.visibility = View.VISIBLE
-        ambientScrimView.visibility = View.VISIBLE
-        ambientBackdropView.animate().alpha(1f).setDuration(320L).start()
-        ambientScrimView.animate().alpha(1f).setDuration(320L).start()
+        showBackdrop(screenshot, ownedBitmap = screenshot.takeIf { ownForRecycle }, backdropAlpha = 1f)
     }
 
     fun applyInsets(topPx: Int, bottomPx: Int, leftPx: Int, rightPx: Int, landscapeCompact: Boolean) {
@@ -524,6 +402,7 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
 
     companion object {
         private const val AMBIENT_SIZE_PX = 18
+        private const val REVEAL_MILLIS = 280L
 
         /** Adds `Rp` to a bare number. Text such as `€5`, `IDR 10.000` or `Gratis` is shown as written. */
         internal fun formatPrice(rawPrice: String?): String? {
