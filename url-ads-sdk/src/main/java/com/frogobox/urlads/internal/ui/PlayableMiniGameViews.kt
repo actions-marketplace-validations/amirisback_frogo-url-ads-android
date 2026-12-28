@@ -9,7 +9,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -26,7 +25,6 @@ import android.widget.TextView
 import androidx.core.animation.doOnEnd
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
-import androidx.core.graphics.withClip
 import com.frogobox.urlads.R
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -286,10 +284,7 @@ internal class MiniRhythmTilesView @JvmOverloads constructor(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 gravity = Gravity.CENTER
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
+                layoutParams = fillFrameParams()
             }
             tile.addView(label)
             tile.background = GradientDrawable().apply {
@@ -424,18 +419,7 @@ internal class InteractiveSwipeDeckView @JvmOverloads constructor(
         }
         addView(backCard)
 
-        frontCard = object : FrameLayout(context) {
-            private val clipPath = Path()
-            private val rectF = RectF()
-            override fun dispatchDraw(canvas: Canvas) {
-                clipPath.reset()
-                rectF.set(0f, 0f, width.toFloat(), height.toFloat())
-                clipPath.addRoundRect(rectF, radiusPx, radiusPx, Path.Direction.CW)
-                canvas.withClip(clipPath) {
-                    super.dispatchDraw(this)
-                }
-            }
-        }.apply {
+        frontCard = ClippedFrameLayout(context, radiusPx).apply {
             elevation = dp(14f).toFloat()
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE

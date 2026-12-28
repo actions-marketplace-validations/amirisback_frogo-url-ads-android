@@ -206,10 +206,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
 
         // Z=1: Full-bleed WebView host
         webViewHost = FrameLayout(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = fillFrameParams()
             setBackgroundColor(backdropColor)
         }
         stageContainer.addView(webViewHost)
@@ -338,12 +335,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
                         ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_pill_border)
                     )
                 }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    marginStart = dpToPx(6f)
-                }
+                layoutParams = wrapParams(marginStart = dpToPx(6f))
             }
             startGroup.addView(hostPill)
         }
@@ -471,10 +463,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         setBackgroundColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_backdrop_canvas))
-        layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        )
+        layoutParams = fillFrameParams()
 
         val spinner = ProgressBar(this@UrlInterstitialActivity).apply {
             isIndeterminate = true
@@ -488,12 +477,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
             text = getString(R.string.urlads_loading_message)
             setTextColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_on_dark_secondary))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dpToPx(12f)
-            }
+            layoutParams = wrapParams(topMargin = dpToPx(12f))
         }
         addView(label)
     }
@@ -503,10 +487,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
         gravity = Gravity.CENTER
         setPadding(dpToPx(24f), dpToPx(24f), dpToPx(24f), dpToPx(24f))
         setBackgroundColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_backdrop_canvas))
-        layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        )
+        layoutParams = fillFrameParams()
 
         val card = LinearLayout(this@UrlInterstitialActivity).apply {
             orientation = LinearLayout.VERTICAL
@@ -521,10 +502,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
                     ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_pill_border)
                 )
             }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
+            layoutParams = fullWidthParams().apply {
                 val maxSide = dpToPx(24f)
                 marginStart = maxSide
                 marginEnd = maxSide
@@ -545,12 +523,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
             setTextColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_on_dark_secondary))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dpToPx(8f)
-            }
+            layoutParams = wrapParams(topMargin = dpToPx(8f))
         }
         card.addView(subtitle)
 
@@ -571,12 +544,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
                 cornerRadius = dpToPx(999f).toFloat()
                 setColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_cta_button_bg))
             }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dpToPx(20f)
-            }
+            layoutParams = wrapParams(topMargin = dpToPx(20f))
             setOnClickListener { dismissInterstitial() }
         }
         card.addView(closeButton)
@@ -742,10 +710,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
         affiliateCardView = cardView
         webViewHost.addView(
             cardView,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
+            fillFrameParams()
         )
         applyCurrentInsets()
 
@@ -848,10 +813,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
         controller.view?.let { webView ->
             webViewHost.addView(
                 webView,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
+                fillFrameParams()
             )
         }
     }

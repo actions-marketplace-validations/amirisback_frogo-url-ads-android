@@ -3,10 +3,7 @@ package com.frogobox.urlads.internal.ui
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Outline
-import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -21,7 +18,6 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.withClip
 import com.frogobox.urlads.R
 import com.frogobox.urlads.model.AffiliatePlatform
 import com.frogobox.urlads.model.UrlAdItem
@@ -55,12 +51,10 @@ internal data class RenderedVariantHandles(
     val videoView: MutedLoopingVideoView? = null,
     val titleView: TextView,
     val subtitleView: TextView? = null,
-    val authorView: TextView? = null,
     val placeholderView: View? = null,
     val iconRevealView: View? = null,
     val galleryContainer: View? = null,
     val galleryImageViews: List<ImageView> = emptyList(),
-    val isPlayable: Boolean = false,
     val onScreenshotsReady: ((List<Bitmap>) -> Unit)? = null,
     val onHostResume: (() -> Unit)? = null,
     val onHostPause: (() -> Unit)? = null,
@@ -114,7 +108,7 @@ internal object AffiliateUiPrimitives {
                 heroEndColor = ContextCompat.getColor(context, R.color.urlads_affiliate_shopee_hero_end)
             )
 
-            AffiliatePlatform.TIKTOK, AffiliatePlatform.TIKTOK_PRODUCT -> PlatformPalette(
+            AffiliatePlatform.TIKTOK, AffiliatePlatform.TIKTOK_PRODUCT, AffiliatePlatform.TIKTOK_ACCOUNT -> PlatformPalette(
                 accentColor = ContextCompat.getColor(context, R.color.urlads_affiliate_tiktok_accent),
                 accentEndColor = ContextCompat.getColor(context, R.color.urlads_affiliate_tiktok_accent_end),
                 accentPressedColor = ContextCompat.getColor(context, R.color.urlads_affiliate_tiktok_pressed),
@@ -142,16 +136,6 @@ internal object AffiliateUiPrimitives {
                 ctaTextColor = ContextCompat.getColor(context, R.color.urlads_on_dark_primary),
                 heroStartColor = ContextCompat.getColor(context, R.color.urlads_affiliate_youtube_hero_start),
                 heroEndColor = ContextCompat.getColor(context, R.color.urlads_affiliate_youtube_hero_end)
-            )
-
-            AffiliatePlatform.TIKTOK_ACCOUNT -> PlatformPalette(
-                accentColor = ContextCompat.getColor(context, R.color.urlads_affiliate_tiktok_accent),
-                accentEndColor = ContextCompat.getColor(context, R.color.urlads_affiliate_tiktok_accent_end),
-                accentPressedColor = ContextCompat.getColor(context, R.color.urlads_affiliate_tiktok_pressed),
-                badgeBgColor = ContextCompat.getColor(context, R.color.urlads_affiliate_tiktok_tint),
-                ctaTextColor = ContextCompat.getColor(context, R.color.urlads_on_dark_primary),
-                heroStartColor = ContextCompat.getColor(context, R.color.urlads_affiliate_tiktok_hero_start),
-                heroEndColor = ContextCompat.getColor(context, R.color.urlads_affiliate_tiktok_hero_end)
             )
 
             AffiliatePlatform.INSTAGRAM -> PlatformPalette(
@@ -252,6 +236,18 @@ internal object AffiliateUiPrimitives {
         )
     }
 
+    /** Letter or symbol shown while a picture loads, and when there is none. */
+    fun monogram(platform: AffiliatePlatform): String = when (platform) {
+        AffiliatePlatform.SHOPEE -> "S"
+        AffiliatePlatform.TIKTOK, AffiliatePlatform.TIKTOK_PRODUCT, AffiliatePlatform.TIKTOK_ACCOUNT -> "♪"
+        AffiliatePlatform.PLAY_STORE, AffiliatePlatform.YOUTUBE -> "▶"
+        AffiliatePlatform.INSTAGRAM -> "IG"
+        AffiliatePlatform.X -> "𝕏"
+        AffiliatePlatform.LYNK_ID -> "L"
+        AffiliatePlatform.TOKOPEDIA, AffiliatePlatform.TOKOPEDIA_STORE -> "T"
+        AffiliatePlatform.OTHER -> "★"
+    }
+
     fun buildPlaceholder(
         context: Context,
         platform: AffiliatePlatform,
@@ -259,24 +255,11 @@ internal object AffiliateUiPrimitives {
     ): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        )
+        layoutParams = fillFrameParams()
 
         val iconTileRadius = dpToPx(context, 24f).toFloat()
         val monogramTile = TextView(context).apply {
-            text = when (platform) {
-                AffiliatePlatform.SHOPEE -> "S"
-                AffiliatePlatform.TIKTOK, AffiliatePlatform.TIKTOK_PRODUCT, AffiliatePlatform.TIKTOK_ACCOUNT -> "♪"
-                AffiliatePlatform.PLAY_STORE -> "▶"
-                AffiliatePlatform.YOUTUBE -> "▶"
-                AffiliatePlatform.INSTAGRAM -> "IG"
-                AffiliatePlatform.X -> "𝕏"
-                AffiliatePlatform.LYNK_ID -> "L"
-                AffiliatePlatform.TOKOPEDIA, AffiliatePlatform.TOKOPEDIA_STORE -> "T"
-                AffiliatePlatform.OTHER -> "★"
-            }
+            text = monogram(platform)
             setTextColor(ContextCompat.getColor(context, R.color.urlads_on_dark_primary))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
@@ -298,12 +281,7 @@ internal object AffiliateUiPrimitives {
             tag = TAG_LOADING_ROW
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dpToPx(context, 18f)
-            }
+            layoutParams = wrapParams(topMargin = dpToPx(context, 18f))
         }
         loadingRow.addView(
             ProgressBar(context).apply {
@@ -335,18 +313,7 @@ internal object AffiliateUiPrimitives {
         elevationDp: Float = 14f
     ): LinearLayout {
         val radiusPx = dpToPx(context, radiusDp).toFloat()
-        return object : LinearLayout(context) {
-            private val clipPath = Path()
-            private val rectF = RectF()
-            override fun dispatchDraw(canvas: Canvas) {
-                clipPath.reset()
-                rectF.set(0f, 0f, width.toFloat(), height.toFloat())
-                clipPath.addRoundRect(rectF, radiusPx, radiusPx, Path.Direction.CW)
-                canvas.withClip(clipPath) {
-                    super.dispatchDraw(this)
-                }
-            }
-        }.apply {
+        return ClippedLinearLayout(context, radiusPx).apply {
             orientation = LinearLayout.VERTICAL
             elevation = dpToPx(context, elevationDp).toFloat()
             background = GradientDrawable().apply {
@@ -385,31 +352,14 @@ internal object AffiliateUiPrimitives {
                 shape = GradientDrawable.OVAL
                 setColor(ContextCompat.getColor(context, R.color.urlads_backdrop_canvas))
             }
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = fillFrameParams()
         }
 
-        val avatarClip = object : FrameLayout(context) {
-            private val clipPath = Path()
-            private val rectF = RectF()
-            override fun dispatchDraw(canvas: Canvas) {
-                clipPath.reset()
-                rectF.set(0f, 0f, width.toFloat(), height.toFloat())
-                clipPath.addOval(rectF, Path.Direction.CW)
-                canvas.withClip(clipPath) {
-                    super.dispatchDraw(this)
-                }
-            }
-        }.apply {
+        val avatarClip = ClippedFrameLayout(context, radiusPx = null).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, monogramBgColors).apply {
                 shape = GradientDrawable.OVAL
             }
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = fillFrameParams()
         }
 
         val monogramView = TextView(context).apply {
@@ -418,10 +368,7 @@ internal object AffiliateUiPrimitives {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (outerSizePx < dpToPx(context, 90f)) 26f else 42f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             gravity = Gravity.CENTER
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = fillFrameParams()
         }
         avatarClip.addView(monogramView)
 
@@ -429,10 +376,7 @@ internal object AffiliateUiPrimitives {
             scaleType = ImageView.ScaleType.CENTER_CROP
             visibility = View.GONE
             alpha = 0f
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = fillFrameParams()
         }
         avatarClip.addView(avatarImage)
 
@@ -455,25 +399,11 @@ internal object AffiliateUiPrimitives {
             orientation = LinearLayout.HORIZONTAL
             visibility = View.GONE
             alpha = 0f
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+            layoutParams = fullWidthParams()
         }
         val imageViews = ArrayList<ImageView>(tileCount)
         for (i in 0 until tileCount) {
-            val tile = object : FrameLayout(context) {
-                private val clipPath = Path()
-                private val rectF = RectF()
-                override fun dispatchDraw(canvas: Canvas) {
-                    clipPath.reset()
-                    rectF.set(0f, 0f, width.toFloat(), height.toFloat())
-                    clipPath.addRoundRect(rectF, radiusPx, radiusPx, Path.Direction.CW)
-                    canvas.withClip(clipPath) {
-                        super.dispatchDraw(this)
-                    }
-                }
-            }.apply {
+            val tile = ClippedFrameLayout(context, radiusPx).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = radiusPx
@@ -488,10 +418,7 @@ internal object AffiliateUiPrimitives {
 
             val img = ImageView(context).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
+                layoutParams = fillFrameParams()
             }
             tile.addView(img)
             imageViews.add(img)
@@ -525,10 +452,7 @@ internal object AffiliateUiPrimitives {
                         setColor(0x00000000)
                         setStroke(dpToPx(context, 1f), ContextCompat.getColor(context, R.color.urlads_affiliate_frame_border))
                     }
-                    layoutParams = FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT
-                    )
+                    layoutParams = fillFrameParams()
                 }
             )
             row.addView(tile)
@@ -544,18 +468,7 @@ internal object AffiliateUiPrimitives {
         strokeWidthDp: Float = 1.5f
     ): Pair<FrameLayout, ImageView> {
         val radiusPx = dpToPx(context, radiusDp).toFloat()
-        val card = object : FrameLayout(context) {
-            private val clipPath = Path()
-            private val rectF = RectF()
-            override fun dispatchDraw(canvas: Canvas) {
-                clipPath.reset()
-                rectF.set(0f, 0f, width.toFloat(), height.toFloat())
-                clipPath.addRoundRect(rectF, radiusPx, radiusPx, Path.Direction.CW)
-                canvas.withClip(clipPath) {
-                    super.dispatchDraw(this)
-                }
-            }
-        }.apply {
+        val card = ClippedFrameLayout(context, radiusPx).apply {
             elevation = dpToPx(context, 14f).toFloat()
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -568,10 +481,7 @@ internal object AffiliateUiPrimitives {
         }
         val imageView = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = fillFrameParams()
         }
         card.addView(imageView)
         card.addView(
@@ -582,13 +492,35 @@ internal object AffiliateUiPrimitives {
                     setColor(0x00000000)
                     setStroke(dpToPx(context, strokeWidthDp), strokeColor)
                 }
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
+                layoutParams = fillFrameParams()
             }
         )
         return card to imageView
+    }
+
+    /** The ad's main button, in the colors of its platform. */
+    fun buildPrimaryCta(
+        context: Context,
+        data: AffiliateBindData,
+        cornerRadiusDp: Float = 999f,
+        minHeightDp: Float = 54f
+    ): TextView = buildGradientCtaButton(
+        context = context,
+        label = data.ctaLabel,
+        startColor = data.palette.accentColor,
+        endColor = data.palette.accentEndColor,
+        pressedColor = data.palette.accentPressedColor,
+        textColor = data.palette.ctaTextColor,
+        cornerRadiusDp = cornerRadiusDp,
+        minHeightDp = minHeightDp,
+        onClick = { data.onCtaClicked(data.destinationUrl) }
+    )
+
+    /** Briefly enlarges [view] to draw attention to it. */
+    fun bounce(view: View, scale: Float, stepMillis: Long, returnMillis: Long = stepMillis) {
+        view.animate().scaleX(scale).scaleY(scale).setDuration(stepMillis).withEndAction {
+            view.animate().scaleX(1f).scaleY(1f).setDuration(returnMillis).start()
+        }.start()
     }
 
     fun buildGradientCtaButton(
