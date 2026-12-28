@@ -120,13 +120,8 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
         )
 
         val opensTikTokVideo = AffiliatePlatform.extractTikTokVideoId(destinationUrl) != null
-        val defaultPlatformCta = when {
-            platform == AffiliatePlatform.YOUTUBE && AffiliatePlatform.isYouTubeChannelUrl(resolvedUrl) ->
-                context.getString(R.string.urlads_social_youtube_channel_cta)
-            opensTikTokVideo -> context.getString(R.string.urlads_tiktok_video_cta)
-            else -> platform.defaultCtaText
-        }
-        val rawCta = adItem.ctaText?.takeIf { it.isNotBlank() } ?: defaultPlatformCta
+        val rawCta = adItem.ctaText?.takeIf { it.isNotBlank() }
+            ?: AffiliateUiPrimitives.defaultCtaText(context, platform, resolvedUrl, destinationUrl)
         val bindData = AffiliateBindData(
             adItem = adItem,
             platform = platform,

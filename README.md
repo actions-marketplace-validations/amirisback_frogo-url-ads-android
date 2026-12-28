@@ -2,7 +2,7 @@
 
 # Frogo URL Ads
 
-**Zero-tracking, security-hardened Android Interstitial Ads SDK driven by your own URLs — supporting hardened Web Pages, Direct Images, 15 Native Affiliate Card variants, and TikTok videos in TikTok's official player.**
+**Zero-tracking, security-hardened Android Interstitial & Banner Ads SDK driven by your own URLs — supporting hardened Web Pages, Direct Images, 15 Native Affiliate Card variants, and TikTok videos in TikTok's official player.**
 
 [![GitHub Pages Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-1D4ED8?style=flat-square&logo=githubpages&logoColor=white)](https://amirisback.github.io/frogo-url-ads-android/)
 [![Version](https://img.shields.io/badge/Version-v1.0.0-0F172A?style=flat-square)](https://github.com/amirisback/frogo-url-ads-android/releases)
@@ -90,6 +90,7 @@ Real running captures from `:app` (**URL Ads Playground**) rendered on Android (
 
 - **Zero Ad-Server Dependency:** Supply URLs from static lists, CSV exports, Firebase Remote Config, Firestore, or your own backend API and swap them atomically at runtime (`UrlAdsSdk.updateSources` / `updateUrls`).
 - **AdMob-Like Lifecycle:** Familiar `UrlAdsSdk.initialize(...)` -> `UrlInterstitialAd.load(...)` -> `isReady` -> `show(activity, callback)` -> `destroy()` ergonomics for **Kotlin**, **Jetpack Compose**, and **Java**.
+- **Inline Banners:** `UrlBannerAdView` shows ads from the same pool as a 320×50, 320×100, or 300×250 banner, drawn with native views only, with optional auto-refresh.
 - **Native Affiliate Cards (15 Non-Repeating Variants across 3 Families):**
   - **Shopee, Tokopedia & TikTok Shop (5):** 3 editorial layouts (`FULLBLEED_SCRIM`, `FLOATING_GLASS_CARD`, `SPLIT_DOCK_COMPACT`) + 2 playable mini-games (`PLAYABLE_SCRATCH_REVEAL`, `PLAYABLE_GIFT_PICKER`).
   - **Google Play Store (5):** 3 editorial layouts (`AMBIENT_CENTER_ICON`, `PLAY_STORE_LISTING`, `EMERALD_ACCENT_CARD`) + 2 playable mini-games (`PLAYABLE_TAP_RHYTHM`, `PLAYABLE_TRY_SLIDER`).
@@ -354,6 +355,63 @@ UrlAdsSdk.updateSources(remoteStructuredItems)
 
 ---
 
+## Banner
+
+`UrlBannerAdView` shows ads from the same `UrlAdsSdk` pool inside your layout. No separate setup is needed.
+
+| `UrlBannerSize` | Size | Shows |
+|---|---|---|
+| `STANDARD` (default) | 320×50dp, fills the available width | Small picture, title, price, button |
+| `LARGE` | 320×100dp, fills the available width | Larger picture, two-line title, price, items sold, button |
+| `MEDIUM_RECTANGLE` | 300×250dp | Picture on top, details below |
+
+```xml
+<com.frogobox.urlads.api.UrlBannerAdView
+    android:id="@+id/banner"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    app:urlads_bannerSize="standard"
+    app:urlads_autoRefreshSeconds="60" />
+```
+
+```kotlin
+val banner = findViewById<UrlBannerAdView>(R.id.banner)
+banner.listener = object : SimpleUrlBannerListener() {
+    override fun onAdFailedToLoad(error: UrlAdError) { /* for example, hide the banner */ }
+    override fun onAdClicked(adItem: UrlAdItem, targetUrl: String) {}
+}
+banner.load()
+
+// In Activity.onDestroy():
+banner.destroy()
+```
+
+<details>
+<summary>Jetpack Compose (<code>AndroidView</code>)</summary>
+
+```kotlin
+AndroidView(
+    factory = { context ->
+        UrlBannerAdView(context).apply {
+            bannerSize = UrlBannerSize.LARGE
+            load()
+        }
+    },
+    onRelease = { it.destroy() },
+    modifier = Modifier.fillMaxWidth()
+)
+```
+
+</details>
+
+- **Clicks:** a tap anywhere on the banner opens the ad, so keep it away from your own buttons. `CALLBACK_ONLY` is respected; `IN_APP_WEBVIEW` opens the external app or browser, because a banner has no page of its own.
+- **Impressions:** `onAdImpression` fires once per ad, after at least half of the banner has been visible for one second.
+- **Limits:** `cooldownSeconds` and `maxImpressionsPerSession` apply to interstitials only. Banners also rotate through the pool separately.
+- **Auto-refresh:** off by default, at least 30 seconds, and only time on screen counts. A failed refresh keeps the current ad.
+- **Pictures:** an `IMAGE` ad fills the banner when its proportions are close to the banner's, for example 640×100 for `STANDARD`. Otherwise it appears next to the text. Web pages and TikTok videos appear as text and picture, never as a page or player.
+
+---
+
 ## Load, Show & Click Behavior
 
 | Situation | What the SDK does |
@@ -413,6 +471,8 @@ UrlAdsSdk.updateSources(remoteStructuredItems)
 ---
 
 ## Sample App (`:app` — URL Ads Playground)
+
+Use the **Banner** panel to load a banner in each size from the selected preset.
 
 Run `:app` on a physical device or emulator to test all **9 built-in QA presets** and live controls. **Request & Show Ad** loads and shows an ad in one tap, and the URL field also accepts text copied from an app's share button.
 

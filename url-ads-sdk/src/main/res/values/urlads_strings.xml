@@ -53,4 +53,6 @@
     <string name="urlads_playable_poll_opt_a">🔥 Suka Banget!</string>
     <string name="urlads_playable_poll_opt_b">👀 Penasaran!</string>
     <string name="urlads_playable_poll_thanks">Terima kasih!</string>
+    <string name="urlads_banner_default_cta">Buka</string>
+    <string name="urlads_cd_banner">Advertisement: %1$s</string>
 </resources>
