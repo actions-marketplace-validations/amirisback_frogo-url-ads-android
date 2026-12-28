@@ -6,8 +6,11 @@ import static org.junit.Assert.assertNotNull;
 
 import androidx.annotation.NonNull;
 import com.frogobox.urlads.api.AffiliateCsvParser;
+import com.frogobox.urlads.api.SimpleUrlBannerListener;
 import com.frogobox.urlads.api.SimpleUrlInterstitialListener;
 import com.frogobox.urlads.api.UrlAdsSdk;
+import com.frogobox.urlads.api.UrlBannerAdView;
+import com.frogobox.urlads.api.UrlBannerListener;
 import com.frogobox.urlads.api.UrlInterstitialLoadCallback;
 import com.frogobox.urlads.api.UrlInterstitialShowCallback;
 import com.frogobox.urlads.model.AdContentType;
@@ -19,6 +22,7 @@ import com.frogobox.urlads.model.UrlAdError;
 import com.frogobox.urlads.model.UrlAdErrorCode;
 import com.frogobox.urlads.model.UrlAdItem;
 import com.frogobox.urlads.model.UrlAdsConfig;
+import com.frogobox.urlads.model.UrlBannerSize;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -107,5 +111,19 @@ public class JavaInteropContractTest {
         assertEquals(1, AffiliateCsvParser.parse(
             "ID Produk,Nama Produk,Link Komisi Ekstra\n1,Produk Test,https://s.shopee.co.id/abc"
         ).size());
+    }
+
+    @Test
+    public void javaCallersCanUseBannerListenerAndSizes() {
+        UrlBannerListener listener = new SimpleUrlBannerListener() {
+            @Override
+            public void onAdClicked(@NonNull UrlAdItem adItem, @NonNull String targetUrl) {
+                assertNotNull(targetUrl);
+            }
+        };
+        listener.onAdImpression(UrlAdItem.fromUrl("https://example.com"));
+
+        assertEquals(50, UrlBannerSize.STANDARD.getHeightDp());
+        assertEquals(30, UrlBannerAdView.MIN_AUTO_REFRESH_SECONDS);
     }
 }

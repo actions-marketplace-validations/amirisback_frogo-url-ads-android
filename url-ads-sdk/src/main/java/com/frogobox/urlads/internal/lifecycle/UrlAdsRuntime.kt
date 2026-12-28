@@ -35,6 +35,9 @@ internal object UrlAdsRuntime {
     private val stateRef = AtomicReference<RuntimeState?>(null)
 
     val rotationEngine = AdRotationEngine()
+
+    /** Banners rotate on their own, so a refreshing banner does not shift the interstitial order. */
+    val bannerRotationEngine = AdRotationEngine()
     val frequencyCapManager = FrequencyCapManager(SystemElapsedClock)
     val sessionRegistry = InterstitialSessionRegistry(SystemElapsedClock)
 
@@ -62,6 +65,7 @@ internal object UrlAdsRuntime {
             val items = UrlSanitizer.sanitizeItems(config.adSources, config)
             stateRef.set(RuntimeState(config = config, sanitizedPool = items))
             rotationEngine.reset()
+            bannerRotationEngine.reset()
             OpenGraphMetadataFetcher.clearCache()
             SafeImageLoader.clearCache()
             items
@@ -88,6 +92,7 @@ internal object UrlAdsRuntime {
             val sanitized = UrlSanitizer.sanitizeItems(items, current.config)
             stateRef.set(current.copy(sanitizedPool = sanitized))
             rotationEngine.reset()
+            bannerRotationEngine.reset()
             sanitized.size
         }
         UrlAdsLogger.d("Updated ad sources: $sanitizedSize/${items.size} valid")
@@ -101,6 +106,7 @@ internal object UrlAdsRuntime {
         synchronized(stateLock) {
             stateRef.set(null)
             rotationEngine.reset()
+            bannerRotationEngine.reset()
             frequencyCapManager.reset()
             sessionRegistry.clearAll()
             OpenGraphMetadataFetcher.clearCache()

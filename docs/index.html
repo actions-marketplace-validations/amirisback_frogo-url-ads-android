@@ -127,6 +127,7 @@
           <ul class="toc-list">
             <li><a href="#installation" class="toc-link">Installation (JitPack)</a></li>
             <li><a href="#quick-start" class="toc-link">Quick Start &amp; Guides</a></li>
+            <li><a href="#banner" class="toc-link">Banner</a></li>
             <li><a href="#behavior" class="toc-link">Load, Show &amp; Click Behavior</a></li>
           </ul>
         </div>
@@ -1022,6 +1023,68 @@ interstitial.load(<span class="tok-kw">new</span> <span class="tok-type">SimpleU
         </div>
       </section>
 
+      <!-- BANNER -->
+      <section id="banner" class="doc-section">
+        <p class="section-kicker">Inline Format</p>
+        <h2>Banner</h2>
+        <p class="section-intro">
+          <code>UrlBannerAdView</code> shows ads from the same <code>UrlAdsSdk</code> pool inside your layout, drawn with native views only.
+        </p>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th><code>UrlBannerSize</code></th>
+                <th>Size</th>
+                <th>Shows</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono-cell"><code>STANDARD</code></td>
+                <td>320×50dp, fills the available width</td>
+                <td>Small picture, title, price, button</td>
+              </tr>
+              <tr>
+                <td class="mono-cell"><code>LARGE</code></td>
+                <td>320×100dp, fills the available width</td>
+                <td>Larger picture, two-line title, price, items sold, button</td>
+              </tr>
+              <tr>
+                <td class="mono-cell"><code>MEDIUM_RECTANGLE</code></td>
+                <td>300×250dp</td>
+                <td>Picture on top, details below</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="code-shell" style="margin: 20px 0;">
+          <div class="code-panel">
+            <pre><code><span class="tok-kw">val</span> banner = <span class="tok-type">UrlBannerAdView</span>(context).apply {
+    bannerSize = <span class="tok-type">UrlBannerSize</span>.LARGE
+    autoRefreshSeconds = <span class="tok-num">60</span> <span class="tok-com">// 0 = off (default), otherwise at least 30</span>
+    listener = <span class="tok-kw">object</span> : <span class="tok-type">SimpleUrlBannerListener</span>() {
+        <span class="tok-kw">override fun</span> onAdFailedToLoad(error: <span class="tok-type">UrlAdError</span>) { <span class="tok-com">/* for example, hide the banner */</span> }
+    }
+}
+container.addView(banner)
+banner.load()
+
+<span class="tok-com">// In Activity.onDestroy()</span>
+banner.destroy()</code></pre>
+          </div>
+        </div>
+
+        <ul class="dodont-list">
+          <li><strong>Clicks:</strong> a tap anywhere on the banner opens the ad, so keep it away from your own buttons. <code>IN_APP_WEBVIEW</code> opens the external app or browser.</li>
+          <li><strong>Impressions:</strong> <code>onAdImpression</code> fires once per ad, after at least half of the banner has been visible for one second.</li>
+          <li><strong>Limits:</strong> <code>cooldownSeconds</code> and <code>maxImpressionsPerSession</code> apply to interstitials only.</li>
+          <li><strong>XML:</strong> set <code>app:urlads_bannerSize</code> and <code>app:urlads_autoRefreshSeconds</code> in a layout file.</li>
+        </ul>
+      </section>
+
       <!-- LOAD, SHOW & CLICK BEHAVIOR -->
       <section id="behavior" class="doc-section">
         <p class="section-kicker">Runtime Rules</p>
@@ -1735,7 +1798,7 @@ interstitial.load(<span class="tok-kw">new</span> <span class="tok-type">SimpleU
 
         <!-- Group 5: SDK & Ad Methods -->
         <div id="api-methods" class="api-group-block" data-api-group="methods" style="scroll-margin-top: 76px;">
-          <h3><code>UrlAdsSdk</code>, <code>UrlInterstitialAd</code> &amp; <code>AffiliateCsvParser</code> Methods</h3>
+          <h3><code>UrlAdsSdk</code>, <code>UrlInterstitialAd</code>, <code>UrlBannerAdView</code> &amp; <code>AffiliateCsvParser</code> Methods</h3>
           <div class="table-scroll">
             <table class="data-table">
               <thead>
@@ -1800,6 +1863,26 @@ interstitial.load(<span class="tok-kw">new</span> <span class="tok-type">SimpleU
                   <td class="mono-cell"><code>SimpleUrlInterstitialListener</code></td>
                   <td class="mono-cell"><code>abstract class SimpleUrlInterstitialListener</code></td>
                   <td>Java/Kotlin convenience adapter combining load and show callbacks with empty defaults.</td>
+                </tr>
+                <tr>
+                  <td class="mono-cell"><code>UrlBannerAdView.load</code></td>
+                  <td class="mono-cell"><code>load()</code></td>
+                  <td>Loads and draws the next ad. A call made while a load is running is ignored; <code>listener</code> gets the running load's result.</td>
+                </tr>
+                <tr>
+                  <td class="mono-cell"><code>UrlBannerAdView</code> Properties</td>
+                  <td class="mono-cell"><code>bannerSize</code>, <code>autoRefreshSeconds</code>, <code>listener</code>, <code>currentAd</code></td>
+                  <td>Format (<code>STANDARD</code>, <code>LARGE</code>, <code>MEDIUM_RECTANGLE</code>), refresh interval (<code>0</code> = off, otherwise at least 30), callbacks, and the ad on display.</td>
+                </tr>
+                <tr>
+                  <td class="mono-cell"><code>UrlBannerAdView.destroy</code></td>
+                  <td class="mono-cell"><code>destroy()</code></td>
+                  <td>Cancels running work and removes the ad. The view cannot load again.</td>
+                </tr>
+                <tr>
+                  <td class="mono-cell"><code>UrlBannerListener</code></td>
+                  <td class="mono-cell"><code>onAdLoaded</code>, <code>onAdFailedToLoad</code>, <code>onAdImpression</code>, <code>onAdClicked</code>, <code>onAdError</code></td>
+                  <td>Banner callbacks on the Main Thread. <code>SimpleUrlBannerListener</code> has empty defaults.</td>
                 </tr>
                 <tr>
                   <td class="mono-cell"><code>AffiliateCsvParser.parse</code></td>

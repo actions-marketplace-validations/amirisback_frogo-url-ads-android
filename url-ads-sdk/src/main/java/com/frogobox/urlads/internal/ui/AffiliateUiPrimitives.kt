@@ -76,6 +76,20 @@ internal object AffiliateUiPrimitives {
     fun dpToPx(context: Context, dp: Float): Int =
         (dp * context.resources.displayMetrics.density + 0.5f).toInt()
 
+    /** Call to action for an ad that does not set its own. */
+    fun defaultCtaText(
+        context: Context,
+        platform: AffiliatePlatform,
+        resolvedUrl: String,
+        destinationUrl: String
+    ): String = when {
+        platform == AffiliatePlatform.YOUTUBE && AffiliatePlatform.isYouTubeChannelUrl(resolvedUrl) ->
+            context.getString(R.string.urlads_social_youtube_channel_cta)
+        AffiliatePlatform.extractTikTokVideoId(destinationUrl) != null ->
+            context.getString(R.string.urlads_tiktok_video_cta)
+        else -> platform.defaultCtaText
+    }
+
     fun resizeSquare(view: View, sizePx: Int) {
         view.layoutParams = view.layoutParams?.apply {
             width = sizePx

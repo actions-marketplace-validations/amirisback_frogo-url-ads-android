@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,6 +69,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.frogobox.sample.ui.theme.ConsoleBorder
 import com.frogobox.sample.ui.theme.ConsoleSurface
 import com.frogobox.sample.ui.theme.ConsoleTagError
@@ -111,6 +114,8 @@ import com.frogobox.sample.ui.theme.StatusReadyFgDark
 import com.frogobox.sample.ui.theme.StatusReadyFgLight
 import com.frogobox.urlads.api.AffiliateCsvParser
 import com.frogobox.urlads.api.UrlAdsSdk
+import com.frogobox.urlads.api.UrlBannerAdView
+import com.frogobox.urlads.api.UrlBannerListener
 import com.frogobox.urlads.api.UrlInterstitialAd
 import com.frogobox.urlads.api.UrlInterstitialLoadCallback
 import com.frogobox.urlads.api.UrlInterstitialShowCallback
@@ -123,6 +128,7 @@ import com.frogobox.urlads.model.UrlAdError
 import com.frogobox.urlads.model.UrlAdErrorCode
 import com.frogobox.urlads.model.UrlAdItem
 import com.frogobox.urlads.model.UrlAdsConfig
+import com.frogobox.urlads.model.UrlBannerSize
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -829,6 +835,8 @@ fun UrlAdsPlaygroundScreen() {
                         }
                     )
 
+                    BannerPanel(onEvent = ::appendLog)
+
                     UrlSourcePoolPanel(
                         sourceItems = sourceItems,
                         onSelectPreset = { items, allowedDomains, reason ->
@@ -1022,6 +1030,66 @@ private fun InterstitialActionDeckPanel(
                 Text("Reset Cap")
             }
         }
+    }
+}
+
+@Composable
+private fun BannerPanel(onEvent: (tag: String, message: String, severity: LogSeverity) -> Unit) {
+    val context = LocalContext.current
+    val currentOnEvent by rememberUpdatedState(onEvent)
+    var bannerSize by remember { mutableStateOf(UrlBannerSize.STANDARD) }
+    val banner = remember(context) {
+        UrlBannerAdView(context).apply {
+            listener = object : UrlBannerListener {
+                override fun onAdLoaded(adItem: UrlAdItem) =
+                    currentOnEvent("BANNER", "loaded id=${adItem.id}", LogSeverity.SUCCESS)
+
+                override fun onAdFailedToLoad(error: UrlAdError) =
+                    currentOnEvent("BANNER", "${error.code}: ${error.message}", LogSeverity.ERROR)
+
+                override fun onAdImpression(adItem: UrlAdItem) =
+                    currentOnEvent("BANNER", "impression id=${adItem.id}", LogSeverity.SUCCESS)
+
+                override fun onAdClicked(adItem: UrlAdItem, targetUrl: String) =
+                    currentOnEvent("BANNER", "clicked id=${adItem.id} -> $targetUrl", LogSeverity.INFO)
+
+                override fun onAdError(adItem: UrlAdItem, error: UrlAdError) =
+                    currentOnEvent("BANNER", "id=${adItem.id} ${error.code}: ${error.message}", LogSeverity.ERROR)
+            }
+        }
+    }
+    DisposableEffect(banner) {
+        onDispose { banner.destroy() }
+    }
+
+    ConsoleSectionPanel(title = "BANNER") {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            val sizes = UrlBannerSize.entries
+            sizes.forEachIndexed { idx, size ->
+                SegmentedButton(
+                    selected = bannerSize == size,
+                    onClick = { bannerSize = size },
+                    shape = SegmentedButtonDefaults.itemShape(idx, sizes.size)
+                ) {
+                    Text("${size.widthDp}×${size.heightDp}", fontSize = 11.sp, maxLines = 1)
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        FilledTonalButton(
+            onClick = { banner.load() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+        ) {
+            Text("Load Banner")
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        AndroidView(
+            factory = { banner },
+            update = { it.bannerSize = bannerSize },
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
     }
 }
 
@@ -1541,7 +1609,7 @@ private fun DeliverySecurityConfigPanel(
 @Composable
 private fun ConsoleSectionPanel(
     title: String,
-    content: @Composable () -> Unit
+    content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
