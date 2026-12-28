@@ -180,106 +180,41 @@ class UrlInterstitialAd(context: Context) {
 
     @JvmOverloads
     fun show(activity: Activity, callback: UrlInterstitialShowCallback? = null) {
-        if (destroyedFlag.get()) {
-            dispatchShowError(
-                callback,
-                null,
-                UrlAdError(
-                    code = UrlAdErrorCode.AD_NOT_READY,
-                    message = "UrlInterstitialAd has been destroyed"
-                )
-            )
-            return
-        }
-
-        if (!UrlAdsRuntime.isInitialized()) {
-            dispatchShowError(
-                callback,
-                null,
-                UrlAdError(
-                    code = UrlAdErrorCode.NOT_INITIALIZED,
-                    message = "UrlAdsSdk.initialize() must be called before show()"
-                )
-            )
-            return
-        }
-
-        if (!ActivityStateGuard.isUsable(activity)) {
-            dispatchShowError(
-                callback,
-                preparedAdRef.get()?.adItem,
-                UrlAdError(
-                    code = UrlAdErrorCode.INVALID_ACTIVITY_STATE,
-                    message = "Host Activity is finishing or destroyed"
-                )
-            )
-            return
-        }
-
-        if (UrlAdsRuntime.sessionRegistry.isShowing) {
-            dispatchShowError(
-                callback,
-                preparedAdRef.get()?.adItem,
-                UrlAdError(
-                    code = UrlAdErrorCode.ALREADY_SHOWING,
-                    message = "Another interstitial ad is currently being displayed"
-                )
-            )
-            return
-        }
+        fun fail(code: UrlAdErrorCode, message: String, adItem: UrlAdItem? = null, cause: Throwable? = null) =
+            dispatchShowError(callback, adItem, UrlAdError(code = code, message = message, cause = cause))
 
         val config = UrlAdsRuntime.currentConfig()
-        if (config == null) {
-            dispatchShowError(
-                callback,
-                null,
-                UrlAdError(
-                    code = UrlAdErrorCode.NOT_INITIALIZED,
-                    message = "UrlAdsSdk configuration is unavailable"
+        when {
+            destroyedFlag.get() ->
+                return fail(UrlAdErrorCode.AD_NOT_READY, "UrlInterstitialAd has been destroyed")
+
+            config == null ->
+                return fail(UrlAdErrorCode.NOT_INITIALIZED, "UrlAdsSdk.initialize() must be called before show()")
+
+            !ActivityStateGuard.isUsable(activity) ->
+                return fail(
+                    UrlAdErrorCode.INVALID_ACTIVITY_STATE,
+                    "Host Activity is finishing or destroyed",
+                    preparedAdRef.get()?.adItem
                 )
-            )
-            return
+
+            UrlAdsRuntime.sessionRegistry.isShowing ->
+                return fail(UrlAdErrorCode.ALREADY_SHOWING, ALREADY_SHOWING_MESSAGE, preparedAdRef.get()?.adItem)
         }
 
         val capCheck = UrlAdsRuntime.frequencyCapManager.checkEligibility(config)
         if (capCheck is FrequencyCapManager.CheckResult.Capped) {
-            dispatchShowError(
-                callback,
-                preparedAdRef.get()?.adItem,
-                UrlAdError(
-                    code = UrlAdErrorCode.FREQUENCY_CAPPED,
-                    message = capCheck.reason
-                )
-            )
-            return
+            return fail(UrlAdErrorCode.FREQUENCY_CAPPED, capCheck.reason, preparedAdRef.get()?.adItem)
         }
 
         val prepared = preparedAdRef.getAndSet(null)
-        if (prepared == null) {
-            dispatchShowError(
-                callback,
-                null,
-                UrlAdError(
-                    code = UrlAdErrorCode.AD_NOT_READY,
-                    message = "Interstitial ad is not ready; call load() first"
-                )
-            )
-            return
-        }
+            ?: return fail(UrlAdErrorCode.AD_NOT_READY, "Interstitial ad is not ready; call load() first")
 
         if (!UrlAdsRuntime.sessionRegistry.tryAcquireDisplay()) {
             if (!destroyedFlag.get()) {
                 preparedAdRef.compareAndSet(null, prepared)
             }
-            dispatchShowError(
-                callback,
-                prepared.adItem,
-                UrlAdError(
-                    code = UrlAdErrorCode.ALREADY_SHOWING,
-                    message = "Another interstitial ad is currently being displayed"
-                )
-            )
-            return
+            return fail(UrlAdErrorCode.ALREADY_SHOWING, ALREADY_SHOWING_MESSAGE, prepared.adItem)
         }
 
         val session = UrlAdsRuntime.sessionRegistry.register(
@@ -302,42 +237,15 @@ class UrlInterstitialAd(context: Context) {
 
         try {
             activity.startActivity(launchIntent)
-        } catch (e: ActivityNotFoundException) {
-            UrlAdsRuntime.sessionRegistry.remove(session.token)
-            UrlAdsRuntime.sessionRegistry.releaseDisplay()
-            dispatchShowError(
-                callback,
-                prepared.adItem,
-                UrlAdError(
-                    code = UrlAdErrorCode.INVALID_ACTIVITY_STATE,
-                    message = "UrlInterstitialActivity is not registered in manifest",
-                    cause = e
-                )
-            )
-        } catch (e: SecurityException) {
-            UrlAdsRuntime.sessionRegistry.remove(session.token)
-            UrlAdsRuntime.sessionRegistry.releaseDisplay()
-            dispatchShowError(
-                callback,
-                prepared.adItem,
-                UrlAdError(
-                    code = UrlAdErrorCode.INVALID_ACTIVITY_STATE,
-                    message = "SecurityException while launching interstitial Activity",
-                    cause = e
-                )
-            )
         } catch (e: RuntimeException) {
             UrlAdsRuntime.sessionRegistry.remove(session.token)
             UrlAdsRuntime.sessionRegistry.releaseDisplay()
-            dispatchShowError(
-                callback,
-                prepared.adItem,
-                UrlAdError(
-                    code = UrlAdErrorCode.INVALID_ACTIVITY_STATE,
-                    message = "Failed to start interstitial Activity: ${e.message}",
-                    cause = e
-                )
-            )
+            val message = when (e) {
+                is ActivityNotFoundException -> "UrlInterstitialActivity is not registered in manifest"
+                is SecurityException -> "SecurityException while launching interstitial Activity"
+                else -> "Failed to start interstitial Activity: ${e.message}"
+            }
+            fail(UrlAdErrorCode.INVALID_ACTIVITY_STATE, message, prepared.adItem, e)
         }
     }
 
@@ -449,5 +357,9 @@ class UrlInterstitialAd(context: Context) {
         MainThreadDispatcher.post {
             callback?.onAdError(adItem, error)
         }
+    }
+
+    private companion object {
+        const val ALREADY_SHOWING_MESSAGE = "Another interstitial ad is currently being displayed"
     }
 }
