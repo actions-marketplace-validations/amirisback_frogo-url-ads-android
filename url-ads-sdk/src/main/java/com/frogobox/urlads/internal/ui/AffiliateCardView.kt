@@ -434,9 +434,12 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
         }
     }
 
+    /** Always returns a separate bitmap: scaling to the same size gives back [source], which other views still show. */
     private fun buildAmbientBackdropBitmap(source: Bitmap): Bitmap? = try {
-        source.scale(18, 18, filter = true)
-    } catch (_: Exception) {
+        source.scale(AMBIENT_SIZE_PX, AMBIENT_SIZE_PX, filter = true)
+            .let { scaled -> if (scaled === source) source.copy(Bitmap.Config.ARGB_8888, false) else scaled }
+    } catch (e: OutOfMemoryError) {
+        UrlAdsLogger.w("OutOfMemoryError building the ambient backdrop", e)
         null
     }
 
@@ -520,17 +523,12 @@ internal class AffiliateCardView(context: Context) : FrameLayout(context) {
     }
 
     companion object {
+        private const val AMBIENT_SIZE_PX = 18
+
+        /** Adds `Rp` to a bare number. Text such as `€5`, `IDR 10.000` or `Gratis` is shown as written. */
         internal fun formatPrice(rawPrice: String?): String? {
             val trimmed = rawPrice?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-            return if (trimmed.startsWith("rp", ignoreCase = true) ||
-                trimmed.startsWith("$") ||
-                trimmed.equals("gratis", ignoreCase = true) ||
-                trimmed.equals("free", ignoreCase = true)
-            ) {
-                trimmed
-            } else {
-                "Rp$trimmed"
-            }
+            return if (trimmed.first().isDigit()) "Rp$trimmed" else trimmed
         }
     }
 }

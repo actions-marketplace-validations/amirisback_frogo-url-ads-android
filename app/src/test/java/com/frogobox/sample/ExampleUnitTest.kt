@@ -59,6 +59,7 @@ class ExampleUnitTest {
         assertEquals(" Rp50.000", formatPreviewPrice("Rp50.000"))
         assertEquals(" rp15k", formatPreviewPrice("rp15k"))
         assertEquals(" $9.99", formatPreviewPrice("$9.99"))
+        assertEquals(" €5", formatPreviewPrice("€5"))
         assertEquals(" Gratis", formatPreviewPrice("Gratis"))
         assertEquals(" Free", formatPreviewPrice("Free"))
         assertEquals("", formatPreviewPrice("   "))

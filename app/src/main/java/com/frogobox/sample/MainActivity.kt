@@ -222,16 +222,7 @@ internal fun resolveTickerStatus(
 internal fun formatPreviewPrice(raw: String): String {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return ""
-    return if (
-        trimmed.startsWith("Rp", ignoreCase = true) ||
-        trimmed.startsWith("$") ||
-        trimmed.equals("Gratis", ignoreCase = true) ||
-        trimmed.equals("Free", ignoreCase = true)
-    ) {
-        " $trimmed"
-    } else {
-        " Rp$trimmed"
-    }
+    return if (trimmed.first().isDigit()) " Rp$trimmed" else " $trimmed"
 }
 
 private enum class LogSeverity {
