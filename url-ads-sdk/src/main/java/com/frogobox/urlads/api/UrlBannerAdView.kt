@@ -79,6 +79,7 @@ class UrlBannerAdView @JvmOverloads constructor(
         set(value) {
             if (field == value) return
             field = value
+            applyCorners()
             displayedAd?.let(::render)
             requestLayout()
         }
@@ -99,6 +100,8 @@ class UrlBannerAdView @JvmOverloads constructor(
 
     init {
         filterTouchesWhenObscured = true
+        clipToOutline = true
+        applyCorners()
         val attributes = context.obtainStyledAttributes(attrs, R.styleable.UrlBannerAdView, defStyleAttr, 0)
         try {
             bannerSize = when (attributes.getInt(R.styleable.UrlBannerAdView_urlads_bannerSize, 0)) {
@@ -251,6 +254,10 @@ class UrlBannerAdView @JvmOverloads constructor(
         mediaTask = null
         displayedAd = ad
         render(ad)
+        renderedBanner?.root?.let { root ->
+            root.alpha = 0f
+            root.animate().alpha(1f).setDuration(BannerRenderer.FADE_MILLIS).start()
+        }
         visibilityTracker.onAdDisplayed()
         updateTicker()
         if (!ad.content.isImageCreative) {
@@ -267,6 +274,11 @@ class UrlBannerAdView @JvmOverloads constructor(
         banner.root.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         describe(ad.content)
         setClickTarget(ad)
+    }
+
+    private fun applyCorners() {
+        outlineProvider =
+            AffiliateUiPrimitives.roundedOutlineProvider(BannerRenderer.cornerRadiusPx(context, bannerSize))
     }
 
     private fun describe(content: BannerContent) {
@@ -304,7 +316,7 @@ class UrlBannerAdView @JvmOverloads constructor(
                 if (!destroyed && displayedAd === ad) {
                     if (bitmap != null) {
                         ad.bitmap = bitmap
-                        renderedBanner?.showPicture(bitmap)
+                        renderedBanner?.revealPicture(bitmap)
                     }
                     if (title != null) {
                         ad.content = content.copy(title = title)
