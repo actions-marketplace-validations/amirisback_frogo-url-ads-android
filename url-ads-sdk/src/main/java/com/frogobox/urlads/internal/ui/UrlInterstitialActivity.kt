@@ -1,18 +1,11 @@
 package com.frogobox.urlads.internal.ui
 
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.Outline
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -20,7 +13,6 @@ import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
@@ -211,67 +203,46 @@ internal class UrlInterstitialActivity : ComponentActivity() {
         }
         stageContainer.addView(webViewHost)
 
+        val chrome = InterstitialChrome(this)
+
         // Z=2a: Loading overlay
-        loadingOverlay = buildLoadingOverlay()
+        loadingOverlay = chrome.buildLoadingOverlay()
         stageContainer.addView(loadingOverlay)
 
         // Z=2b: Error state overlay (initially GONE)
-        errorOverlay = buildErrorOverlay()
+        errorOverlay = chrome.buildErrorOverlay(onClose = ::dismissInterstitial)
         errorOverlay.visibility = View.GONE
         stageContainer.addView(errorOverlay)
 
-        // Z=3: Non-interactive protective top gradient scrim
-        topScrimView = View(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                dpToPx(72f),
-                Gravity.TOP
-            )
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(
-                    ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_scrim_top_start),
-                    ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_scrim_top_mid),
-                    ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_scrim_transparent)
-                )
-            )
-            isClickable = false
-            isFocusable = false
-        }
+        // Z=3: Non-interactive top scrim and thin loading progress bar
+        topScrimView = chrome.buildTopScrim()
         stageContainer.addView(topScrimView)
-
-        // Thin 2dp top loading progress bar
-        topProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                dpToPx(2.5f),
-                Gravity.TOP
-            )
-            max = 100
-            progress = 15
-            progressTintList = ColorStateList.valueOf(
-                ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_on_dark_primary)
-            )
-            progressBackgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
-        }
+        topProgressBar = chrome.buildProgressBar()
         stageContainer.addView(topProgressBar)
 
-        // Z=4: Optional Bottom CTA Dock (hidden for native affiliate cards which include a primary CTA)
-        val ctaText = activeSession.adItem.ctaText?.takeIf { it.isNotBlank() }
+        // Z=4: Optional bottom button dock (native affiliate cards bring their own button)
+        val adItem = activeSession.adItem
+        val title = adItem.title?.takeIf { it.isNotBlank() }
+        val ctaText = adItem.ctaText?.takeIf { it.isNotBlank() }
         if (ctaText != null && activeSession.resolvedContentType != AdContentType.AFFILIATE_CARD) {
-            val dock = buildBottomCtaDock(activeSession, ctaText)
-            ctaDock = dock
-            stageContainer.addView(dock)
+            val destinationUrl = adItem.clickUrl ?: activeSession.resolvedUrl
+            ctaDock = chrome.buildCtaDock(
+                title = title,
+                host = UrlSanitizer.extractHost(destinationUrl).orEmpty(),
+                ctaText = ctaText,
+                onCtaClicked = { handleCtaClick(activeSession, destinationUrl) }
+            ).also(stageContainer::addView)
         }
 
         // Z=5: Top Chrome Bar ("Ad" badge top-start + Countdown/Close 48x48dp top-end)
-        topChromeBar = buildTopChromeBar(activeSession)
+        val metaLabel = title ?: UrlSanitizer.extractHost(activeSession.resolvedUrl)
+        topChromeBar = buildTopChromeBar(chrome.buildBadgeGroup(metaLabel))
         stageContainer.addView(topChromeBar)
 
         outerRoot.addView(stageContainer)
     }
 
-    private fun buildTopChromeBar(activeSession: InterstitialSession): FrameLayout {
+    private fun buildTopChromeBar(badgeGroup: View): FrameLayout {
         val bar = FrameLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -279,67 +250,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
                 Gravity.TOP
             )
         }
-
-        // Top-Start: Ad badge + optional host/title pill
-        val startGroup = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.START or Gravity.CENTER_VERTICAL
-            )
-        }
-
-        val adBadge = TextView(this).apply {
-            text = getString(R.string.urlads_badge_label)
-            contentDescription = getString(R.string.urlads_cd_ad_badge)
-            setTextColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_on_dark_primary))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            letterSpacing = 0.04f
-            gravity = Gravity.CENTER
-            minHeight = dpToPx(24f)
-            setPadding(dpToPx(8f), dpToPx(3f), dpToPx(8f), dpToPx(3f))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpToPx(6f).toFloat()
-                setColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_pill_surface))
-                setStroke(
-                    dpToPx(1f),
-                    ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_pill_border)
-                )
-            }
-        }
-        startGroup.addView(adBadge)
-
-        val metaLabel = activeSession.adItem.title?.takeIf { it.isNotBlank() }
-            ?: UrlSanitizer.extractHost(activeSession.resolvedUrl)
-        if (!metaLabel.isNullOrBlank()) {
-            val hostPill = TextView(this).apply {
-                text = metaLabel
-                setTextColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_on_dark_secondary))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                maxWidth = dpToPx(176f)
-                minHeight = dpToPx(24f)
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dpToPx(8f), dpToPx(3f), dpToPx(8f), dpToPx(3f))
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dpToPx(6f).toFloat()
-                    setColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_pill_surface))
-                    setStroke(
-                        dpToPx(1f),
-                        ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_pill_border)
-                    )
-                }
-                layoutParams = wrapParams(marginStart = dpToPx(6f))
-            }
-            startGroup.addView(hostPill)
-        }
-        bar.addView(startGroup)
+        bar.addView(badgeGroup)
 
         // Top-End: 48dp x 48dp Countdown -> Close (X) button (0dp layout shift)
         countdownCloseView = CountdownCloseView(this).apply {
@@ -357,198 +268,6 @@ internal class UrlInterstitialActivity : ComponentActivity() {
         bar.addView(countdownCloseView)
 
         return bar
-    }
-
-    private fun buildBottomCtaDock(
-        activeSession: InterstitialSession,
-        ctaText: String
-    ): LinearLayout {
-        val dock = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            isClickable = true
-            isFocusable = true
-            setPadding(dpToPx(14f), dpToPx(10f), dpToPx(12f), dpToPx(10f))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpToPx(16f).toFloat()
-                setColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_cta_dock_surface))
-                setStroke(
-                    dpToPx(1f),
-                    ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_cta_dock_border)
-                )
-            }
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            )
-        }
-
-        val textColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                1f
-            ).apply {
-                marginEnd = dpToPx(12f)
-            }
-        }
-
-        val titleText = activeSession.adItem.title?.takeIf { it.isNotBlank() }
-        val destinationUrl = activeSession.adItem.clickUrl ?: activeSession.resolvedUrl
-        val destinationHost = UrlSanitizer.extractHost(destinationUrl).orEmpty()
-
-        if (titleText != null) {
-            val titleView = TextView(this).apply {
-                text = titleText
-                setTextColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_on_dark_primary))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }
-            textColumn.addView(titleView)
-        }
-
-        if (destinationHost.isNotEmpty()) {
-            val domainView = TextView(this).apply {
-                text = destinationHost
-                setTextColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_on_dark_secondary))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }
-            textColumn.addView(domainView)
-        }
-        dock.addView(textColumn)
-
-        val ctaButtonShape = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpToPx(999f).toFloat()
-            setColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_cta_button_bg))
-        }
-        val ctaButton = TextView(this).apply {
-            text = ctaText
-            setTextColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_cta_button_text))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            minHeight = dpToPx(48f)
-            minWidth = dpToPx(88f)
-            setPadding(dpToPx(18f), dpToPx(10f), dpToPx(18f), dpToPx(10f))
-            filterTouchesWhenObscured = true
-            isClickable = true
-            isFocusable = true
-            background = RippleDrawable(
-                ColorStateList.valueOf(
-                    ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_cta_button_bg_pressed)
-                ),
-                ctaButtonShape,
-                null
-            )
-            setOnClickListener {
-                handleCtaClick(activeSession, destinationUrl)
-            }
-        }
-        dock.addView(ctaButton)
-
-        return dock
-    }
-
-    private fun buildLoadingOverlay(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
-        setBackgroundColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_backdrop_canvas))
-        layoutParams = fillFrameParams()
-
-        val spinner = ProgressBar(this@UrlInterstitialActivity).apply {
-            isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(
-                ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_on_dark_primary)
-            )
-        }
-        addView(spinner)
-
-        val label = TextView(this@UrlInterstitialActivity).apply {
-            text = getString(R.string.urlads_loading_message)
-            setTextColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_on_dark_secondary))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            layoutParams = wrapParams(topMargin = dpToPx(12f))
-        }
-        addView(label)
-    }
-
-    private fun buildErrorOverlay(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
-        setPadding(dpToPx(24f), dpToPx(24f), dpToPx(24f), dpToPx(24f))
-        setBackgroundColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_backdrop_canvas))
-        layoutParams = fillFrameParams()
-
-        val card = LinearLayout(this@UrlInterstitialActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dpToPx(24f), dpToPx(24f), dpToPx(24f), dpToPx(24f))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpToPx(16f).toFloat()
-                setColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_error_surface))
-                setStroke(
-                    dpToPx(1f),
-                    ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_pill_border)
-                )
-            }
-            layoutParams = fullWidthParams().apply {
-                val maxSide = dpToPx(24f)
-                marginStart = maxSide
-                marginEnd = maxSide
-            }
-        }
-
-        val title = TextView(this@UrlInterstitialActivity).apply {
-            text = getString(R.string.urlads_error_title)
-            setTextColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_on_dark_primary))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            gravity = Gravity.CENTER
-        }
-        card.addView(title)
-
-        val subtitle = TextView(this@UrlInterstitialActivity).apply {
-            text = getString(R.string.urlads_error_subtitle)
-            setTextColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_on_dark_secondary))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            gravity = Gravity.CENTER
-            layoutParams = wrapParams(topMargin = dpToPx(8f))
-        }
-        card.addView(subtitle)
-
-        val closeButton = TextView(this@UrlInterstitialActivity).apply {
-            text = getString(R.string.urlads_action_close)
-            setTextColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_cta_button_text))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            minHeight = dpToPx(48f)
-            minWidth = dpToPx(120f)
-            setPadding(dpToPx(24f), dpToPx(10f), dpToPx(24f), dpToPx(10f))
-            filterTouchesWhenObscured = true
-            isClickable = true
-            isFocusable = true
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpToPx(999f).toFloat()
-                setColor(ContextCompat.getColor(this@UrlInterstitialActivity, R.color.urlads_cta_button_bg))
-            }
-            layoutParams = wrapParams(topMargin = dpToPx(20f))
-            setOnClickListener { dismissInterstitial() }
-        }
-        card.addView(closeButton)
-        addView(card)
     }
 
     private fun setupInsetsListener() {
@@ -583,11 +302,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
             stageParams.height = maxH
             stageParams.gravity = Gravity.CENTER
             val cornerRadiusPx = dpToPx(20f).toFloat()
-            stageContainer.outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
-                }
-            }
+            stageContainer.outlineProvider = AffiliateUiPrimitives.roundedOutlineProvider(cornerRadiusPx)
             stageContainer.clipToOutline = true
         } else {
             outerRoot.setBackgroundColor(ContextCompat.getColor(this, R.color.urlads_backdrop_canvas))
@@ -748,7 +463,7 @@ internal class UrlInterstitialActivity : ComponentActivity() {
                     webViewHost.removeAllViews()
                     hasRenderedContent = false
                     loadingOverlay.visibility = View.VISIBLE
-                    topProgressBar.progress = 15
+                    topProgressBar.progress = InterstitialChrome.INITIAL_PROGRESS
                     topProgressBar.visibility = View.VISIBLE
                     if (countdownController?.isUnlocked != true) {
                         mainHandler.removeCallbacks(loadingEscapeHatchRunnable)
